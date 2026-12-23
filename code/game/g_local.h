@@ -1073,6 +1073,14 @@ extern	vmCvar_t	g_maxteamkills;
 extern	vmCvar_t	g_teamkillsforgettime;
 extern	vmCvar_t	g_teamkillschecktime;
 extern	vmCvar_t	g_mapcycles;
+
+//
+// g_host.c
+//
+extern	vmCvar_t	g_everyoneHosts;
+void G_UpdateHostSettings( void );
+void Cmd_Host_f( gentity_t *ent );
+
 #endif
 extern	vmCvar_t	g_password;
 extern	vmCvar_t	g_needpass;

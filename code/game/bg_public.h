@@ -181,6 +181,7 @@ by Spoon
 #define	CS_ITEMS				27		// string of 0's and 1's that tell which items are present
 
 #ifdef SMOKINGUNS
+#define	CS_HOSTSETTINGS			28		// the server's settings, when every player is the host
 #define	CS_MAPCYCLES			29		// for the map cycle vote menu
 #endif
 

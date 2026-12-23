@@ -2816,6 +2816,10 @@ void ClientCommand( int clientNum ) {
 		Cmd_Secret_f ( ent );
 		return;
 	}
+	if (Q_stricmp (cmd, "host") == 0) {
+		Cmd_Host_f ( ent );
+		return;
+	}
 #else
 	if (Q_stricmp (cmd, "vsay") == 0) {
 		Cmd_Voice_f (ent, SAY_ALL, qfalse, qfalse);

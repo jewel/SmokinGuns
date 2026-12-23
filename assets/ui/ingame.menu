@@ -120,7 +120,7 @@ itemdef
       	forecolor 1 1 1 1
 	backcolor 1 1 1 1 
       	visible 1 
-	cvarTest "sv_running"
+	cvarTest "ui_hosting"
 	enableCvar { "1" }
 	action { open ingame_bots }
 	mouseEnter {show addbot_alt }
@@ -420,7 +420,7 @@ itemDef {
 	backcolor 1 1 1 1
 	visible 1
 	// only the player hosting the game can change it
-	cvarTest "sv_running"
+	cvarTest "ui_hosting"
 	enableCvar { "1" }
 	action { close ingame ; open createserver }
 	mouseEnter { show changemap_alt }

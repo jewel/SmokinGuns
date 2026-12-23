@@ -276,6 +276,7 @@ static cvarTable_t		gameCvarTable[] = {
 	{ &g_teamkillsforgettime, "g_teamkillsforgettime", "0", CVAR_ARCHIVE | CVAR_NORESTART, 0, qtrue },
 	{ &g_teamkillschecktime, "g_teamkillschecktime", "0", CVAR_ARCHIVE | CVAR_NORESTART, 0, qtrue },
 	{ &g_mapcycles, "g_mapcycles", "", CVAR_ARCHIVE, 0, qtrue },
+	{ &g_everyoneHosts, "g_everyoneHosts", "0", 0, 0, qfalse },
 #endif
 
 	{ &g_teamAutoJoin, "g_teamAutoJoin", "0", CVAR_ARCHIVE  },
@@ -3944,6 +3945,8 @@ void CheckCvars( void ) {
 		g_mapcyclesMod = g_mapcycles.modificationCount;
 		trap_SetConfigstring( CS_MAPCYCLES, g_mapcycles.string );
 	}
+
+	G_UpdateHostSettings();
 #else
 	static int lastMod = -1;
 
