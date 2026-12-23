@@ -41,6 +41,8 @@ itemDef {
 	style WINDOW_STYLE_FILLED
 	text "Your name:"
 	cvar "name"
+	cvarTest "ui_nameLocked"
+	hideCvar { "1" }
 	maxchars 32
 	maxPaintChars 24
 	rect 40 56 368 24

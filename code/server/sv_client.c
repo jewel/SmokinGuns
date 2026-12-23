@@ -313,6 +313,77 @@ static qboolean SV_IsBanned(netadr_t *from, qboolean isexception)
 
 /*
 ==================
+SV_LockName_f
+
+lockname <address:port> [name]
+
+For a relay that knows who its players are (see code/web/README.md): whoever
+plays from the address is called this, whatever the client says. Without a name
+the player there is gone, and doesn't have to time out first.
+==================
+*/
+#define MAX_LOCKED_NAMES 256
+
+static struct {
+	netadr_t	adr;
+	char		name[MAX_NAME_LENGTH];
+} lockedNames[MAX_LOCKED_NAMES];
+
+static const char *SV_LockedName( netadr_t adr ) {
+	int i;
+
+	for ( i = 0; i < MAX_LOCKED_NAMES; i++ ) {
+		if ( lockedNames[i].name[0] && NET_CompareAdr( lockedNames[i].adr, adr ) ) {
+			return lockedNames[i].name;
+		}
+	}
+	return NULL;
+}
+
+void SV_LockName_f( void ) {
+	netadr_t	adr;
+	client_t	*cl;
+	int			i, slot = -1;
+
+	if ( Cmd_Argc() < 2 || !NET_StringToAdr( Cmd_Argv( 1 ), &adr, NA_UNSPEC ) ) {
+		Com_Printf( "Usage: lockname <address:port> [name]\n" );
+		return;
+	}
+
+	for ( i = 0; i < MAX_LOCKED_NAMES; i++ ) {
+		if ( lockedNames[i].name[0] && NET_CompareAdr( lockedNames[i].adr, adr ) ) {
+			slot = i;
+			break;
+		}
+		if ( slot < 0 && !lockedNames[i].name[0] ) {
+			slot = i;
+		}
+	}
+	if ( slot < 0 ) {
+		Com_Printf( "lockname: too many names\n" );
+		return;
+	}
+	lockedNames[slot].adr = adr;
+	Q_strncpyz( lockedNames[slot].name, Cmd_Argv( 2 ), sizeof( lockedNames[slot].name ) );
+
+	if ( !com_sv_running->integer ) {
+		return;
+	}
+	for ( i = 0, cl = svs.clients; i < sv_maxclients->integer; i++, cl++ ) {
+		if ( cl->state < CS_CONNECTED || !NET_CompareAdr( cl->netchan.remoteAddress, adr ) ) {
+			continue;
+		}
+		if ( !lockedNames[slot].name[0] ) {
+			SV_DropClient( cl, "disconnected" );
+		} else {
+			SV_UserinfoChanged( cl );
+			VM_Call( gvm, GAME_CLIENT_USERINFO_CHANGED, i );
+		}
+	}
+}
+
+/*
+==================
 SV_DirectConnect
 
 A "connect" OOB command has been received
@@ -398,6 +469,9 @@ void SV_DirectConnect( netadr_t from ) {
 		return;
 	}
 	Info_SetValueForKey( userinfo, "ip", ip );
+	if ( SV_LockedName( from ) ) {
+		Info_SetValueForKey( userinfo, "name", SV_LockedName( from ) );
+	}
 
 	// see if the challenge is valid (LAN clients don't need to challenge)
 	if (!NET_IsLocalAddress(from))
@@ -1408,6 +1482,10 @@ void SV_UserinfoChanged( client_t *cl ) {
 	char	*ip;
 	int		i;
 	int	len;
+
+	if ( SV_LockedName( cl->netchan.remoteAddress ) ) {
+		Info_SetValueForKey( cl->userinfo, "name", SV_LockedName( cl->netchan.remoteAddress ) );
+	}
 
 	// name for C code
 	Q_strncpyz( cl->name, Info_ValueForKey (cl->userinfo, "name"), sizeof(cl->name) );
