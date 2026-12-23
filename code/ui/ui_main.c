@@ -209,6 +209,7 @@ void _UI_Shutdown( void );
 void _UI_KeyEvent( int key, qboolean down );
 void _UI_MouseEvent( int dx, int dy );
 void _UI_Refresh( int realtime );
+static void UI_UpdateScreenSize( void );
 #ifdef SMOKINGUNS
 static void UI_UpdateHosting( void );
 #endif
@@ -819,6 +820,8 @@ void _UI_Refresh( int realtime )
 	//if ( !( trap_Key_GetCatcher() & KEYCATCH_UI ) ) {
 	//	return;
 	//}
+
+	UI_UpdateScreenSize();
 
 #ifdef SMOKINGUNS
 	UI_UpdateHosting();
@@ -6638,21 +6641,12 @@ static void UI_BuildQ3Model_List( void )
 
 /*
 =================
-UI_Init
+UI_UpdateScreenSize
+
+Gets the size of the window, which can change while playing
 =================
 */
-void _UI_Init( qboolean inGameLoad ) {
-	const char *menuSet;
-
-#ifdef SMOKINGUNS
-	Com_Printf( "UI version: %s, %s, %s\n", Q3_VERSION, PRODUCT_RELEASE, __TIME__ );
-#endif
-	//uiInfo.inGameLoad = inGameLoad;
-
-	UI_RegisterCvars();
-	UI_InitMemory();
-
-	// cache redundant calulations
+static void UI_UpdateScreenSize( void ) {
 	trap_GetGlconfig( &uiInfo.uiDC.glconfig );
 
 	// for 640x480 virtualized screen
@@ -6667,7 +6661,25 @@ void _UI_Init( qboolean inGameLoad ) {
 		// no wide screen
 		uiInfo.uiDC.bias = 0;
 	}
+}
 
+/*
+=================
+UI_Init
+=================
+*/
+void _UI_Init( qboolean inGameLoad ) {
+	const char *menuSet;
+
+#ifdef SMOKINGUNS
+	Com_Printf( "UI version: %s, %s, %s\n", Q3_VERSION, PRODUCT_RELEASE, __TIME__ );
+#endif
+	//uiInfo.inGameLoad = inGameLoad;
+
+	UI_RegisterCvars();
+	UI_InitMemory();
+
+	UI_UpdateScreenSize();
 
 	//UI_Load();
 	uiInfo.uiDC.registerShaderNoMip = &trap_R_RegisterShaderNoMip;

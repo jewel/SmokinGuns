@@ -53,8 +53,6 @@ static int pointX, pointY;
 static int cursorX, cursorY;
 static qboolean cursorKnown;
 
-static int resizeTime;
-
 EM_JS( void, web_mouse_mode, ( int mode ), {
 	Module.host.input.setMouseMode( mode );
 } );
@@ -190,18 +188,18 @@ void IN_Frame( void )
 		}
 	}
 
-	// follow the size of the canvas, once it has stopped changing
+	// follow the size of the canvas; cgame and ui ask for the size each frame
 	width = web_canvas_width( );
 	height = web_canvas_height( );
-	if ( width < 64 || height < 64 ||
-		( width == cls.glconfig.vidWidth && height == cls.glconfig.vidHeight ) )
-		resizeTime = 0;
-	else if ( !resizeTime )
-		resizeTime = Sys_Milliseconds( ) + 300;
-	else if ( Sys_Milliseconds( ) > resizeTime && clc.state != CA_LOADING && clc.state != CA_PRIMED )
+	if ( cls.rendererStarted && width >= 64 && height >= 64 &&
+		( width != cls.glconfig.vidWidth || height != cls.glconfig.vidHeight ) )
 	{
-		resizeTime = 0;
-		Cbuf_AddText( "vid_restart\n" );
+		GLimp_Resize( width, height );
+		cls.glconfig.vidWidth = width;
+		cls.glconfig.vidHeight = height;
+		cls.glconfig.windowAspect = (float)width / height;
+		g_console_field_width = width / g_smallchar_width - 2;
+		g_consoleField.widthInChars = g_console_field_width;
 	}
 }
 

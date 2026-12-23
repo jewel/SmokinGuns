@@ -35,6 +35,11 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "../sys/sys_local.h"
 #include "sdl_icon.h"
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten/html5.h>
+#include "../web/web_local.h"
+#endif
+
 typedef enum
 {
 	RSERR_OK,
@@ -1267,3 +1272,21 @@ void GLimp_EndFrame( void )
 		r_fullscreen->modified = qfalse;
 	}
 }
+
+#ifdef __EMSCRIPTEN__
+/*
+===============
+GLimp_Resize
+
+Draws at another size from the next frame on. Only without framebuffer objects,
+which have the size they were made with.
+===============
+*/
+void GLimp_Resize( int width, int height )
+{
+	emscripten_set_canvas_element_size( "#canvas", width, height );
+	glConfig.vidWidth = width;
+	glConfig.vidHeight = height;
+	glConfig.windowAspect = (float)width / (float)height;
+}
+#endif

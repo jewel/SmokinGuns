@@ -39,6 +39,9 @@ void Web_LoadingMap( const char *mapname );
 long Web_PakSize( void );
 int Web_PakRead( void *buf, long pos, int len );
 
+// sdl_glimp.c
+void GLimp_Resize( int width, int height );
+
 // web_net.c
 void Web_StringToAdr( netadr_t *a );
 void Web_SendPacket( int length, const void *data );

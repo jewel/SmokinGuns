@@ -2912,6 +2912,25 @@ void CG_AssetCache( void ) {
 #endif
 /*
 =================
+CG_UpdateScreenSize
+
+Gets the size of the window, which can change while playing
+=================
+*/
+void CG_UpdateScreenSize( void ) {
+	trap_GetGlconfig( &cgs.glconfig );
+	Com_Screen640( &cgs.screen640, cgs.glconfig.vidWidth, cgs.glconfig.vidHeight );
+	cgs.screenXScale = cgs.screen640.xscale;
+	cgs.screenYScale = cgs.screen640.yscale;
+	cgs.screenXBias = cgs.screen640.xbias;
+
+	cgDC.screen640 = cgs.screen640;
+	cgDC.xscale = cgs.screen640.xscale;
+	cgDC.yscale = cgs.screen640.yscale;
+}
+
+/*
+=================
 CG_Init
 
 Called after every level change or subsystem restart
@@ -2973,11 +2992,7 @@ void CG_Init( int serverMessageNum, int serverCommandSequence, int clientNum ) {
 	// old servers
 
 	// get the rendering configuration from the client system
-	trap_GetGlconfig( &cgs.glconfig );
-	Com_Screen640( &cgs.screen640, cgs.glconfig.vidWidth, cgs.glconfig.vidHeight );
-	cgs.screenXScale = cgs.screen640.xscale;
-	cgs.screenYScale = cgs.screen640.yscale;
-	cgs.screenXBias = cgs.screen640.xbias;
+	CG_UpdateScreenSize();
 
 	// get the gamestate from the client system
 	trap_GetGameState( &cgs.gameState );
