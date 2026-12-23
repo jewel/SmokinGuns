@@ -1,13 +1,12 @@
 Smokin' Guns Unofficial Builds
 ======
 
-In 2013 I used to play this game at work every day and loved it.  It's getting
-hard to run on modern Windows and Linux.  This is an attempt to make unofficial
-builds as well as some minor improvements.
+I used to play this game at work every day with my coworkers and loved it.
+It's getting hard to run on modern operating systems.  This is an attempt to
+make unofficial builds as well as some minor improvements.
 
 This is an **unofficial** project.  It is not made or endorsed by the
-Smokin' Guns team, who hold the Smokin' Guns name.  The official game is at
-<https://www.smokin-guns.org>.
+Smokin' Guns team.  The official game is at <https://www.smokin-guns.org>.
 
 Download
 ----
