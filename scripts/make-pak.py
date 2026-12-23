@@ -6,7 +6,8 @@ usage: make-pak.py OUT.pk3 SOURCE...
 Each SOURCE is a .pk3/.zip, a directory, or DEST=FILE to add one file
 under the name DEST. Sources are listed highest priority first: when two
 contain the same path (compared case-insensitively, as the game does),
-the first one wins. Members of existing paks are copied without
+the first one wins. Entries for directories are kept, as the player menu
+finds the models by them. Members of existing paks are copied without
 recompressing them, and QVM bytecode is dropped since the build
 carries native modules.
 """
@@ -29,7 +30,7 @@ class Writer:
 
     def wants(self, name):
         key = name.lower()
-        if key in self.seen or name.endswith("/") or key.endswith(SKIP_SUFFIXES):
+        if key in self.seen or key.endswith(SKIP_SUFFIXES):
             return False
         self.seen.add(key)
         return True
