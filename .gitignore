@@ -4,6 +4,7 @@
 /dist/
 /run/
 /build*
+__pycache__/
 *.swp
 *tags
 *~

@@ -45,7 +45,9 @@ class Writer:
         self.central.append((bname, method, flags, dostime, dosdate, crc, csize, usize, offset))
 
     def add_bytes(self, name, data, mtime):
-        t = time.localtime(mtime)
+        # https://reproducible-builds.org/specs/source-date-epoch/
+        epoch = os.environ.get("SOURCE_DATE_EPOCH")
+        t = time.gmtime(int(epoch)) if epoch else time.localtime(mtime)
         dostime = (t.tm_hour << 11) | (t.tm_min << 5) | (t.tm_sec // 2)
         dosdate = (max(t.tm_year - 1980, 0) << 9) | (t.tm_mon << 5) | t.tm_mday
         comp = zlib.compressobj(9, zlib.DEFLATED, -15)
