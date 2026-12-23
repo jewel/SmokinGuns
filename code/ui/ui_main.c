@@ -4428,6 +4428,14 @@ static void UI_RunMenuScript(char **args) {
 				UI_HostCommand( name2 );
 				UI_HostFlush();
 			}
+		} else if (Q_stricmp(name, "multiplayer") == 0) {
+			// a browser can only play on the server it got the game from
+			const char *server = UI_Cvar_VariableString( "ui_webServer" );
+
+			if (!server[0])
+				Menus_ActivateByName( "pop_multiplayer" );
+			else if (Q_stricmp(server, "none"))
+				trap_Cmd_ExecuteText( EXEC_APPEND, va( "connect %s\n", server ) );
 		} else if (Q_stricmp(name, "createServerBack") == 0) {
 			// back to the in-game menu when hosting a game, else the main menu
 			if (UI_InHostedGame())

@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smokin' Guns</title>
+<style>
+	[hidden] { display: none !important; }
+	html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #e8dcc6; font: 14px/1.4 system-ui, sans-serif; }
+	body { display: flex; flex-direction: column; }
+	#bar { display: flex; align-items: center; gap: 14px; height: 38px; padding: 0 12px; background: #2a1d13; border-bottom: 1px solid #4b3521; flex: none; user-select: none; }
+	#title { font-weight: 600; color: #f3c66b; }
+	#status { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	#progress { width: 140px; accent-color: #f3c66b; }
+	#keys { color: #b39c7c; white-space: nowrap; }
+	button { font: inherit; font-weight: 600; color: #2a1d13; background: #f3c66b; border: 0; border-radius: 5px; padding: 5px 14px; cursor: pointer; }
+	button:hover { background: #ffd98a; }
+	#stage { position: relative; flex: 1; min-height: 0; background: #000; }
+	#canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; outline: 0; }
+	#hint, #toast { position: absolute; left: 50%; transform: translateX(-50%); padding: 8px 18px; border-radius: 6px; background: #000b; pointer-events: none; white-space: nowrap; }
+	#hint { top: 40%; font-size: 18px; }
+	#toast { bottom: 24px; }
+	#message { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 24px; background: #000c; font-size: 18px; text-align: center; }
+	@media (max-width: 800px) { #keys { display: none; } }
+</style>
+<div id="bar">
+	<span id="title">Smokin' Guns</span>
+	<span id="status">Loading…</span>
+	<progress id="progress" max="1" hidden></progress>
+	<span id="keys">C crouch · B buy · Tab scores · Y chat · Esc menu</span>
+	<span id="player"></span>
+	<button id="fullscreen" title="F11">Full screen</button>
+</div>
+<div id="stage">
+	<canvas id="canvas"></canvas>
+	<div id="hint" hidden>Click to play</div>
+	<div id="toast" hidden></div>
+	<div id="message" hidden><div id="message-text"></div><button id="message-button"></button></div>
+</div>
+<script type="module" src="client.js"></script>
+</html>

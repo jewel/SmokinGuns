@@ -34,10 +34,14 @@ set(CLIENT_SOURCES
     ${SOURCE_DIR}/client/snd_codec_opus.c
     ${SOURCE_DIR}/client/qal.c
     ${SOURCE_DIR}/client/snd_openal.c
-    ${SOURCE_DIR}/sdl/sdl_input.c
     ${SOURCE_DIR}/sdl/sdl_snd.c
     ${CLIENT_PLATFORM_SOURCES}
 )
+
+if(NOT EMSCRIPTEN)
+    # web_input.c takes its place in the browser
+    list(APPEND CLIENT_SOURCES ${SOURCE_DIR}/sdl/sdl_input.c)
+endif()
 
 add_git_dependency(${SOURCE_DIR}/client/cl_console.c)
 

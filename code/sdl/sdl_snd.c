@@ -178,6 +178,31 @@ static void SNDDMA_PrintAudiospec(const char *str, const SDL_AudioSpec *spec)
 	Com_Printf( "  Channels: %d\n", (int) spec->channels );
 }
 
+#ifdef USE_SDL_AUDIO_CAPTURE
+#ifdef __EMSCRIPTEN__
+static qboolean sdlCaptureWanted = qfalse;
+#endif
+
+/*
+===============
+SNDDMA_OpenCapture
+===============
+*/
+static void SNDDMA_OpenCapture(void)
+{
+	/* !!! FIXME: list available devices and let cvar specify one, like OpenAL does */
+	SDL_AudioSpec spec;
+	SDL_zero(spec);
+	spec.freq = 48000;
+	spec.format = AUDIO_S16SYS;
+	spec.channels = 1;
+	spec.samples = VOIP_MAX_PACKET_SAMPLES * 4;
+	sdlCaptureDevice = SDL_OpenAudioDevice(NULL, SDL_TRUE, &spec, NULL, 0);
+	Com_Printf( "SDL capture device %s.\n",
+			    (sdlCaptureDevice == 0) ? "failed to open" : "opened");
+}
+#endif
+
 /*
 ===============
 SNDDMA_Init
@@ -293,16 +318,13 @@ qboolean SNDDMA_Init(void)
 #endif
 	else
 	{
-		/* !!! FIXME: list available devices and let cvar specify one, like OpenAL does */
-		SDL_AudioSpec spec;
-		SDL_zero(spec);
-		spec.freq = 48000;
-		spec.format = AUDIO_S16SYS;
-		spec.channels = 1;
-		spec.samples = VOIP_MAX_PACKET_SAMPLES * 4;
-		sdlCaptureDevice = SDL_OpenAudioDevice(NULL, SDL_TRUE, &spec, NULL, 0);
-		Com_Printf( "SDL capture device %s.\n",
-				    (sdlCaptureDevice == 0) ? "failed to open" : "opened");
+#ifdef __EMSCRIPTEN__
+		// opening it makes the browser ask for the microphone, so wait until
+		// somebody wants to talk
+		sdlCaptureWanted = qtrue;
+#else
+		SNDDMA_OpenCapture();
+#endif
 	}
 
 	sdlMasterGain = 1.0f;
@@ -387,6 +409,13 @@ void SNDDMA_BeginPainting (void)
 void SNDDMA_StartCapture(void)
 {
 #ifdef USE_SDL_AUDIO_CAPTURE
+#ifdef __EMSCRIPTEN__
+	if (sdlCaptureWanted)
+	{
+		sdlCaptureWanted = qfalse;
+		SNDDMA_OpenCapture();
+	}
+#endif
 	if (sdlCaptureDevice)
 	{
 		SDL_ClearQueuedAudio(sdlCaptureDevice);

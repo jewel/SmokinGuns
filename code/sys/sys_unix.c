@@ -24,6 +24,10 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "../qcommon/qcommon.h"
 #include "sys_local.h"
 
+#ifdef __EMSCRIPTEN__
+#include "../web/web_local.h"
+#endif
+
 #include <signal.h>
 #include <sys/types.h>
 #include <sys/stat.h>
@@ -1285,6 +1289,9 @@ Resources
 */
 const char *Sys_EmbeddedPakPath( void )
 {
+#ifdef __EMSCRIPTEN__
+	return WEB_PAK_PATH;
+#endif
 #ifdef __APPLE__
 	static char pakPath[ MAX_OSPATH ];
 	char exeDir[ MAX_OSPATH ];

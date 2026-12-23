@@ -1,0 +1,74 @@
+The game in the browser
+====
+
+`scripts/build-web.sh` builds the client with Emscripten into a directory for a
+web server.  It runs in current Chrome and Edge (137 or later), which can pause
+WebAssembly while something is fetched (JSPI) and capture the keyboard.
+
+    . /path/to/emsdk/emsdk_env.sh
+    scripts/build-web.sh dist/web
+
+The build is made with emsdk 7.0.5 and also needs CMake, Ninja, ffmpeg and
+Pillow for Python.
+
+How it differs from the desktop builds
+----
+
+* The OpenGL 2 renderer draws with WebGL 2.  `assets/web.cfg` turns its extra
+  effects off, so it looks like the desktop game.
+* The game modules are linked in, as the browser can't load them later.
+  `scripts/wasm-isolate-module.py` keeps their symbols and data apart, and
+  their data is reset each time one is loaded.
+* The game data is one pak that isn't downloaded as a whole.  `pak.js` gets the
+  files the engine reads with range requests and keeps them in IndexedDB, by
+  their checksums, so a new version only costs what changed.  When a map loads,
+  the files on its list from `scripts/web-prefetch.py` are fetched together;
+  "pak: fetching" in the console shows files that weren't on it.
+* `scripts/web-shrink-pak.py` turns images without transparency into JPEG and
+  long sounds into Ogg.  The first map then takes about 55 MB, later ones 2 to
+  20 MB.
+* The page has keys of its own to look after, see `input.js`.  In a window Ctrl
+  never reaches the game, because Ctrl+W would close the tab.  C crouches.
+  Losing the mouse counts as Esc.
+
+What the web server has to do
+----
+
+* Answer range requests (`206`) for the pak, without compressing it.
+* Send a `Content-Security-Policy` that has `'wasm-unsafe-eval'` in
+  `script-src`, if it sends one at all.
+* Serve `config.json`:
+
+  | Key | What it is |
+  | --- | --- |
+  | `engine`, `pak`, `prefetch` | From `build.json`, which the build writes. |
+  | `relay` | Address of a relay to a game server.  Without it the page plays by itself, against bots. |
+  | `name` | The player's name, which they then can't change. |
+  | `map` | The map to start without a relay.  Without that either, the main menu shows. |
+  | `title` | For the top bar. |
+  | `args` | More arguments for the engine. |
+
+  The build writes one without a relay, enough for a plain web server.
+
+The relay
+----
+
+A browser can't send UDP packets, so the page opens a WebSocket to a relay
+beside the game server.  `super/` has one.
+
+* The relay's first message is text: `{"session": "...", "map": "..."}`, sent
+  once the game server answers.  The session is different for each start of the
+  game server; when it changes, the page joins again.
+* After that each binary message is a packet, the same in both directions.  The
+  relay gives each player a UDP port of their own.
+* The page connects again by itself when the connection closes.
+* `lockname <address:port> "<name>"` on the server's console sets what the
+  player on that port is called, whatever their client says.
+  `lockname <address:port>` drops them when they are gone.
+
+Everybody is the host
+----
+
+With `g_everyoneHosts 1` on a server, every player gets Game Setup and the Bots
+menu as if they were hosting.  This isn't only for browsers.  See
+`code/game/g_host.c` for what they may change.

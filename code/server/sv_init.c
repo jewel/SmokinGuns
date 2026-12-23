@@ -22,6 +22,10 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 
 #include "server.h"
 
+#ifdef __EMSCRIPTEN__
+#include "../web/web_local.h"
+#endif
+
 
 /*
 ===============
@@ -407,6 +411,10 @@ void SV_SpawnServer( char *server, qboolean killBots ) {
 
 	Com_Printf ("------ Server Initialization ------\n");
 	Com_Printf ("Server: %s\n",server);
+
+#ifdef __EMSCRIPTEN__
+	Web_LoadingMap( server );
+#endif
 
 	// if not running a dedicated server CL_MapLoading will connect the client to the server
 	// also print some status stuff

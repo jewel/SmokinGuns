@@ -32,7 +32,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include <errno.h>
 
 #ifdef __EMSCRIPTEN__
-#include <emscripten/emscripten.h>
+#include "../web/web_local.h"
 #endif
 
 #ifndef DEDICATED
@@ -966,16 +966,15 @@ int main( int argc, char **argv )
 	signal( SIGTERM, Sys_SigHandler );
 	signal( SIGINT, Sys_SigHandler );
 
-#ifdef __EMSCRIPTEN__
-	emscripten_set_main_loop( Com_Frame, 0, 1 );
-#else
 	while( 1 )
 	{
+#ifdef __EMSCRIPTEN__
+		Web_WaitFrame( );
+#endif
 		if( sys_quitSignal )
 			Cbuf_ExecuteText( EXEC_NOW, va( "quit Received signal %d\n", (int)sys_quitSignal ) );
 		Com_Frame( );
 	}
-#endif
 
 	return 0;
 }
