@@ -245,8 +245,12 @@ Spectators will only interact with teleporters.
 // is the client standing in a botclip brush?
 qboolean G_InBotclip( gentity_t *ent ) {
 	trace_t tr;
+	vec3_t maxs;
 
-	trap_Trace( &tr, ent->client->ps.origin, ent->r.mins, ent->r.maxs, ent->client->ps.origin,
+	// the box it moves with, without the raise for the head
+	VectorCopy( ent->r.maxs, maxs );
+	maxs[2] -= MAXS_Z_BBOX_UPDATE;
+	trap_Trace( &tr, ent->client->ps.origin, ent->r.mins, maxs, ent->client->ps.origin,
 		ent->s.number, CONTENTS_BOTCLIP );
 	return tr.startsolid || tr.allsolid;
 }
@@ -646,23 +650,6 @@ void SpectatorThink( gentity_t *ent, usercmd_t *ucmd ) {
 		VectorCopy( client->ps.origin, ent->s.origin );
 
 		G_TouchTriggers( ent );
-
-		// Tequila: After moving and touching triggers, we can fix the bounding
-		// box which is used as first hitbox in g_weapon.c
-
-		// We need to update max box as it is used for the hit computing. This prevent
-		// to use some dirty hack at bullet fire checks which involves very bad side
-		// effects on not linked entities...
-		// We do that after the move and after touching triggers like trap doors
-		// from underneath
-
-		// The fix is to rise up the Bbox to include the head model
-		pm.maxs[2] += MAXS_Z_BBOX_UPDATE ;
-		// We don't modify other bbox sizes as it usually involves bad loop in bullet trace
-		// computing when shooting at 2 players too next to each other. This may involves
-		// some missed hit but not so often than people will believe :P
-
-		// Bounding box is always reset in PM_CheckDuck() during the next move
 	}
 
 	// "fly" is unlinked normally
@@ -1845,6 +1832,16 @@ void ClientThink_real( gentity_t *ent ) {
 		G_TouchStartpoint( ent );
 #endif
 	}
+
+#ifdef SMOKINGUNS
+	// Raise the bounding box to include the head: a bullet has to hit the box
+	// before G_HitModelCheck looks at the hit model. This comes after touching
+	// triggers so that trap doors can be opened from underneath. The box isn't
+	// widened, as that makes bullet traces loop between two players standing
+	// next to each other. PM_CheckDuck resets it in the next move.
+	ent->r.maxs[2] += MAXS_Z_BBOX_UPDATE;
+	trap_LinkEntity( ent );
+#endif
 
 	// NOTE: now copy the exact origin over otherwise clients can be snapped into solid
 	VectorCopy( ent->client->ps.origin, ent->r.currentOrigin );
