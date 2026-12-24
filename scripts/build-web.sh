@@ -71,6 +71,8 @@ engine() {
 
 pages() {
 	cp "$src"/code/web/{index.html,client.js,input.js,pak.js} "$out/"
+	# the one from below, when nobody changed it, goes by the old names
+	if cmp -s "$out/build.json" "$out/config.json"; then rm "$out/config.json"; fi
 	(cd "$out" && cat > build.json <<EOF
 {"engine": "$(ls build/engine-*/smokinguns.js)", "pak": "$(ls build/data-*.pk3)", "prefetch": "$(ls build/prefetch-*.json)"}
 EOF
