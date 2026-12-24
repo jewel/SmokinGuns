@@ -1217,6 +1217,7 @@ void ClientUserinfoChanged( int clientNum ) {
 #ifdef SMOKINGUNS
 	char	version[MAX_INFO_STRING];
 	char	md5[MAX_INFO_STRING];
+	char	requestedName[MAX_INFO_VALUE];
 #endif
 
 	ent = g_entities + clientNum;
@@ -1285,6 +1286,10 @@ void ClientUserinfoChanged( int clientNum ) {
 	// set name
 	Q_strncpyz ( oldname, client->pers.netname, sizeof( oldname ) );
 	s = Info_ValueForKey (userinfo, "name");
+#ifdef SMOKINGUNS
+	// keep a copy to clean below: without a name, s is a constant ""
+	Q_strncpyz( requestedName, s, sizeof( requestedName ) );
+#endif
 	ClientCleanName( s, client->pers.netname, sizeof(client->pers.netname) );
 
 #ifndef SMOKINGUNS
@@ -1373,8 +1378,8 @@ void ClientUserinfoChanged( int clientNum ) {
 		}
 
 		// Tequila: Advertize client if we have changed significantly his player name to a suitable one
-		Q_CleanStr( s ); // Here s is a requested name backup, clean it and compare it to the cleanname set
-		if ( Q_stricmp( s, client->pers.cleanname ) )
+		Q_CleanStr( requestedName ); // clean the requested name and compare it to the cleanname set
+		if ( Q_stricmp( requestedName, client->pers.cleanname ) )
 			trap_SendServerCommand( clientNum, va("cp \"Your name is %s\"", client->pers.netname) );
 	}
 
