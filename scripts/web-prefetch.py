@@ -19,16 +19,22 @@ import zipfile
 IMAGES = (".tga", ".jpg", ".png", ".jpeg", ".pcx", ".bmp")
 SKY_SIDES = ("_rt", "_bk", "_lf", "_ft", "_up", "_dn")
 
+# needed for the main menu
+MENU = """
+*.cfg scripts/* ui/*.menu ui/*.txt ui/*.h fonts/* menu/* menu/*/*
+ui/wq3_assets/* ui/assets/* ui/bg/* ui/players/* gfx/2d/* gfx/misc/* hud/crosshair* models/wq3_players/*/icon_*
+sound/misc/* sound/feedback/* gameinfo.txt music/menu.ogg
+""".split()
+
 # needed whatever the map is
-COMMON = """
-*.cfg scripts/* ui/*.menu ui/*.txt ui/*.h fonts/* hud/* hud/*/* menu/* menu/*/*
-ui/wq3_assets/* ui/assets/* ui/players/* gfx/* gfx/*/* gfx/*/*/* wqfx/* particles/* sprites/*
+COMMON = MENU + """
+hud/* hud/*/* gfx/* gfx/*/* gfx/*/*/* wqfx/* particles/* sprites/*
 models/weapons2/* models/weapons2/*/* models/weaphits/* models/ammo/* models/ammo/*/*
 models/wq3_players/* models/wq3_players/*/* models/players/*/*
 sound/weapons/* sound/weapons/*/* sound/player/* sound/player/*/* sound/footsteps/*
-ui/bg/* models/items/* models/powerups/*/* models/gibs/* models/misc/* textures/effects/*
+models/items/* models/powerups/*/* models/gibs/* models/misc/* textures/effects/*
 sound/gibs/* sound/damage/* music/duel_start* music/track*
-sound/misc/* sound/items/* sound/feedback/* sound/movers/*/* sound/world/*
+sound/items/* sound/movers/*/* sound/world/*
 """.split()
 
 
@@ -156,6 +162,7 @@ def main():
     table = shaders(pak)
     size = lambda files: sum(pak.names[f].compress_size for f in files) / 1e6
 
+    menu = {n for n in pak.names if any(fnmatch.fnmatchcase(n, p) for p in MENU)}
     common = {n for n in pak.names if any(fnmatch.fnmatchcase(n, p) for p in COMMON)}
     bots = {n for n in pak.names if n.startswith("botfiles/")}
     maps = {}
@@ -165,9 +172,10 @@ def main():
             maps[match[1]] = sorted(map_files(pak, table, match[1]) - common)
             print(f"{match[1]:24} {len(maps[match[1]]):4} files {size(maps[match[1]]):6.1f} MB")
     print(f"{'bots':24} {len(bots):4} files {size(bots):6.1f} MB")
+    print(f"{'menu':24} {len(menu):4} files {size(menu):6.1f} MB")
     print(f"{'common':24} {len(common):4} files {size(common):6.1f} MB")
     with open(sys.argv[2], "w") as f:
-        json.dump({"common": sorted(common), "bots": sorted(bots), "maps": maps}, f, separators=(",", ":"))
+        json.dump({"menu": sorted(menu), "common": sorted(common), "bots": sorted(bots), "maps": maps}, f, separators=(",", ":"))
 
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@ WebAssembly while something is fetched (JSPI) and capture the keyboard.
     . /path/to/emsdk/emsdk_env.sh
     scripts/build-web.sh dist/web
 
-The build is made with emsdk 7.0.5 and also needs CMake, Ninja, ffmpeg and
+The build is made with emsdk 7.0.5 and also needs CMake, Ninja, ffmpeg, unzip and
 Pillow for Python.
 
 How it differs from the desktop builds
@@ -26,7 +26,8 @@ How it differs from the desktop builds
   "pak: fetching" in the console shows files that weren't on it.
 * `scripts/web-shrink-pak.py` turns images without transparency into JPEG and
   long sounds into Ogg.  The first map then takes about 55 MB, later ones 2 to
-  20 MB.
+  20 MB.  The menu shows after the first 5, and the rest follows meanwhile.
+* The page plays the intro, as H.264, while the game loads for the first time.
 * The page has keys of its own to look after, see `input.js`.  In a window Ctrl
   never reaches the game, because Ctrl+W would close the tab.  C crouches.
   Losing the mouse counts as Esc.
@@ -41,10 +42,10 @@ What the web server has to do
 
   | Key | What it is |
   | --- | --- |
-  | `engine`, `pak`, `prefetch` | From `build.json`, which the build writes. |
-  | `relay` | Address of a relay to a game server.  Without it the page plays by itself, against bots. |
+  | `engine`, `pak`, `prefetch`, `intro` | From `build.json`, which the build writes. |
+  | `relay` | Address of a relay to a game server, which Multiplayer in the menu joins.  Without it there is only single player. |
   | `name` | The player's name, which they then can't change. |
-  | `map` | The map to start without a relay.  Without that either, the main menu shows. |
+  | `map` | The map to start right away without a relay.  Otherwise the main menu shows. |
   | `title` | For the top bar. |
   | `args` | More arguments for the engine. |
 

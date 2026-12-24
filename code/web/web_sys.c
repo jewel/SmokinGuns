@@ -42,8 +42,8 @@ EM_ASYNC_JS( void, web_wait_frame, ( void ), {
 	await Module.host.waitFrame();
 } );
 
-EM_ASYNC_JS( void, web_loading_map, ( const char *name ), {
-	await Module.host.loadingMap( UTF8ToString( name ) );
+EM_ASYNC_JS( void, web_loading_map, ( const char *name, int local ), {
+	await Module.host.loadingMap( UTF8ToString( name ), !!local );
 } );
 
 EM_ASYNC_JS( int, web_pak_fetch, ( double pos, int len ), {
@@ -77,12 +77,12 @@ void Web_WaitFrame( void )
 Web_LoadingMap
 
 Gets the files the map is known to need all at once, which is much faster than
-one at a time as the engine asks for them
+one at a time as the engine asks for them. A local server needs more.
 ===============
 */
-void Web_LoadingMap( const char *mapname )
+void Web_LoadingMap( const char *mapname, qboolean local )
 {
-	web_loading_map( mapname );
+	web_loading_map( mapname, local );
 }
 
 long Web_PakSize( void )

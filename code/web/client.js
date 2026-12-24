@@ -4,13 +4,15 @@
 
 import { Pak } from './pak.js';
 import { Input } from './input.js';
+import { Intro } from './intro.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('canvas');
 
 class Host {
-    constructor(config) {
+    constructor(config, intro) {
         this.config = config;
+        this.intro = intro;
         this.packets = [];
         this.input = new Input(canvas, $('stage'), {
             onHint: show => { $('hint').hidden = !show; },
@@ -24,8 +26,14 @@ class Host {
 
     // ---- frames
 
-    waitFrame() {
-        return new Promise(resolve => {
+    async waitFrame() {
+        if (this.intro) {
+            // the engine has started, and stays quiet until its first frame
+            this.intro.ready();
+            await this.intro.over;
+            this.intro = null;
+        }
+        await new Promise(resolve => {
             const done = () => {
                 cancelAnimationFrame(frame);
                 clearTimeout(timer);
@@ -43,15 +51,15 @@ class Host {
 
     async openPak() {
         this.pak = await Pak.open(new URL(this.config.pak, location.href).href, pak => this.showProgress(pak));
-        this.files = await (await fetch(this.config.prefetch)).json().catch(() => ({ common: [], bots: [], maps: {} }));
+        this.files = await (await fetch(this.config.prefetch)).json().catch(() => ({ menu: [], common: [], bots: [], maps: {} }));
         this.pak.tidy().catch(e => console.warn('pak: storage:', e));
     }
 
-    async loadingMap(map) {
+    // local is whether the page runs the server itself, and with it the bots
+    async loadingMap(map, local) {
         map = map.toLowerCase();
         const names = [...this.files.common, ...(this.files.maps[map] || [])];
-        // without a server the page runs the bots itself
-        if (!this.config.relay) names.push(...this.files.bots, `maps/${map}.aas`, `maps/${map}.ai`);
+        if (local) names.push(...this.files.bots, `maps/${map}.aas`, `maps/${map}.ai`);
         // what this misses is fetched when the engine asks for it
         await this.pak.prefetch(names).catch(e => console.error('pak:', e));
     }
@@ -86,7 +94,7 @@ class Host {
                     const hello = JSON.parse(data);
                     this.ws = ws;
                     wait = 500;
-                    status('');
+                    this.showLine('');
                     if (this.session && this.session !== hello.session) this.module?._Web_ServerRestarted();
                     this.session = hello.session;
                     resolve(hello);
@@ -94,7 +102,6 @@ class Host {
                 ws.onclose = () => {
                     this.ws = null;
                     if (this.ended) return;
-                    status(this.session ? 'Lost the server, reconnecting…' : 'Waiting for the server…');
                     setTimeout(open, wait);
                     wait = Math.min(wait * 1.6, 10000);
                 };
@@ -104,8 +111,19 @@ class Host {
     }
 
     sendPacket(bytes) {
+        if (this.ws?.readyState !== WebSocket.OPEN) {
+            // only now does it matter to whoever is in the menu or playing alone
+            this.showLine(this.session ? 'Lost the server, reconnecting…' : 'Waiting for the server…');
+            return;
+        }
         // when the line is stuck, old packets are no use to anyone
-        if (this.ws?.readyState === WebSocket.OPEN && this.ws.bufferedAmount < 65536) this.ws.send(bytes);
+        if (this.ws.bufferedAmount < 65536) this.ws.send(bytes);
+    }
+
+    showLine(text) {
+        if (text === (this.line || '')) return;
+        this.line = text;
+        status(text);
     }
 
     receivePacket() { return this.packets.shift(); }
@@ -116,16 +134,13 @@ class Host {
 
     async start() {
         const { config } = this;
-        const opening = this.openPak();
-        let map = config.map;
-        if (config.relay) {
-            status('Starting the server…');
-            map = (await this.connect()).map || map;
-        }
-        await opening;
+        // the server is up by the time somebody chooses Multiplayer
+        const server = config.relay ? this.connect() : null;
+        const map = config.relay ? null : config.map;
+        await this.openPak();
         status('Loading…');
-        if (map) this.loadingMap(map);      // no need to wait for the engine to ask
-        else await this.pak.prefetch(this.files.common);
+        if (map) this.loadingMap(map, true);    // no need to wait for the engine to ask
+        else await this.pak.prefetch(this.files.menu).catch(e => console.error('pak:', e));
 
         const args = ['+set', 'fs_game', '', '+set', 'sv_pure', '0', '+set', 'r_mode', '-2'];
         const set = (name, value) => args.push('+set', name, value);
@@ -133,7 +148,7 @@ class Host {
         set('ui_nameLocked', config.name ? '1' : '0');
         set('ui_webServer', config.relay ? 'server' : 'none');
         args.push(...(config.args || []));
-        args.push(...(config.relay ? ['+connect', 'server'] : map ? ['+map', map] : []));
+        args.push(...(map ? ['+map', map] : []));
 
         const create = (await import(new URL(config.engine, location.href))).default;
         await create({
@@ -151,6 +166,11 @@ class Host {
             onExit: () => this.end('You left the game.'),
             onAbort: what => this.end(`The game crashed: ${what}`),
         });
+        // while they look at the menu, get what they are about to need
+        if (!map) {
+            await this.pak.prefetch(this.files.common).catch(e => console.error('pak:', e));
+            if (server) await this.loadingMap((await server).map || '');
+        }
     }
 
     end(text) {
@@ -224,7 +244,8 @@ async function main() {
     if (config.title) document.title = $('title').textContent = config.title;
     $('player').textContent = config.name || '';
 
-    const host = new Host(config);
+    // ahead of the game's own handlers for keys
+    const host = new Host(config, new Intro(config.intro));
     window.game = host;
     // Ctrl+W is too close to walking while crouched
     window.addEventListener('beforeunload', e => { if (host.module && !host.ended) e.preventDefault(); });

@@ -35,7 +35,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 void Web_WaitFrame( void );
 void *Web_LoadModule( const char *name, vmMainProc *entryPoint,
 	intptr_t (*systemcalls)( intptr_t, ... ) );
-void Web_LoadingMap( const char *mapname );
+void Web_LoadingMap( const char *mapname, qboolean local );
 long Web_PakSize( void );
 int Web_PakRead( void *buf, long pos, int len );
 

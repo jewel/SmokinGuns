@@ -844,7 +844,7 @@ void CL_InitCGame( void ) {
 	Com_sprintf( cl.mapname, sizeof( cl.mapname ), "maps/%s.bsp", mapname );
 
 #ifdef __EMSCRIPTEN__
-	Web_LoadingMap( mapname );
+	Web_LoadingMap( mapname, qfalse );
 #endif
 
 	// load the dll or bytecode

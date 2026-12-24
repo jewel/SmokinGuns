@@ -2868,7 +2868,7 @@ void Com_Init( char *commandLine ) {
 	if ( !Com_AddStartupCommands() ) {
 		// if the user didn't give any commands, run default action
 		if ( !com_dedicated->integer ) {
-#ifdef CINEMATICS_LOGO
+#if defined( CINEMATICS_LOGO ) && !defined( __EMSCRIPTEN__ ) // the page plays it
 			Cbuf_AddText ("cinematic " CINEMATICS_LOGO "\n");
 #endif
 #ifdef CINEMATICS_INTRO
