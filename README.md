@@ -43,6 +43,9 @@ Changes from the official Smokin' Guns 1.1 (2012)
   packed into the executable.  The Linux build runs on older distributions
   too.
 * Settings are kept in the standard per-user folders (XDG on Linux).
+* Each crash on Linux and macOS leaves a log of its own, which is kept for 90
+  days, in `~/.local/state/SmokinGuns/crashes` on Linux.
+  `scripts/crash-trace.py` adds the names of the functions to it.
 
 **Graphics and display**
 

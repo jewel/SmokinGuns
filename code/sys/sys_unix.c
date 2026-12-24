@@ -763,46 +763,18 @@ Display an error message
 */
 void Sys_ErrorDialog( const char *error )
 {
-	char buffer[ 1024 ];
-	unsigned int size;
-	int f = -1;
-	const char *homedatapath = Cvar_VariableString( "fs_homedatapath" );
-	const char *gamedir = Cvar_VariableString( "fs_game" );
-	const char *fileName = "crashlog.txt";
-	char *ospath = FS_BuildOSPath( homedatapath, gamedir, fileName );
+	const char *log;
 
 	Sys_Print( va( "%s\n", error ) );
 
+	log = Sys_WriteCrashLog( error, qfalse );
+
 #ifndef DEDICATED
-	Sys_Dialog( DT_ERROR, va( "%s. See \"%s\" for details.", error, ospath ), "Error" );
+	if( log )
+		Sys_Dialog( DT_ERROR, va( "%s. See \"%s\" for details.", error, log ), "Error" );
+	else
+		Sys_Dialog( DT_ERROR, error, "Error" );
 #endif
-
-	// Make sure the write path for the crashlog exists...
-	if( FS_CreatePath( homedatapath ) )
-	{
-		Com_Printf("ERROR: couldn't create path '%s' for crash log.\n", ospath);
-		return;
-	}
-
-	// We might be crashing because we maxed out the Quake MAX_FILE_HANDLES,
-	// which will come through here, so we don't want to recurse forever by
-	// calling FS_FOpenFileWrite()...use the Unix system APIs instead.
-	f = open( ospath, O_CREAT | O_TRUNC | O_WRONLY, 0640 );
-	if( f == -1 )
-	{
-		Com_Printf( "ERROR: couldn't open %s\n", fileName );
-		return;
-	}
-
-	// We're crashing, so we don't care much if write() or close() fails.
-	while( ( size = CON_LogRead( buffer, sizeof( buffer ) ) ) > 0 ) {
-		if( write( f, buffer, size ) != size ) {
-			Com_Printf( "ERROR: couldn't fully write to %s\n", fileName );
-			break;
-		}
-	}
-
-	close( f );
 }
 
 #ifndef __APPLE__
@@ -1001,9 +973,7 @@ void Sys_PlatformInit( void )
 
 	signal( SIGHUP, Sys_SigHandler );
 	signal( SIGQUIT, Sys_SigHandler );
-	signal( SIGTRAP, Sys_SigHandler );
-	signal( SIGABRT, Sys_SigHandler );
-	signal( SIGBUS, Sys_SigHandler );
+	Sys_InitCrashHandler();
 
 	Sys_SetFloatEnv();
 

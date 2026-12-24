@@ -62,6 +62,11 @@ void Sys_GLimpInit( void );
 void Sys_PlatformInit( void );
 void Sys_PlatformExit( void );
 void Sys_SigHandler( int signal );
+#ifndef _WIN32
+void Sys_InitCrashHandler( void );
+const char *Sys_WriteCrashLog( const char *reason, qboolean trace );
+void Sys_PruneCrashLogs( void );
+#endif
 void Sys_ErrorDialog( const char *error );
 void Sys_AnsiColorPrint( const char *msg );
 

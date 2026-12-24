@@ -45,7 +45,7 @@ for f in "$web"/build/*; do
 done
 cp "$server/Release/smokinguns_dedicated" "$bundle/game/"
 cp "$server/Release/modules/smokinguns/qagame.so" "$bundle/game/smokinguns/"
-strip "$bundle/game/smokinguns_dedicated" "$bundle/game/smokinguns/qagame.so"
+strip -g "$bundle/game/smokinguns_dedicated" "$bundle/game/smokinguns/qagame.so"
 
 mkdir -p "$src/dist"
 target=$src/dist/smokinguns-browser-server-linux-x86_64

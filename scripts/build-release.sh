@@ -74,7 +74,8 @@ fi
 for m in cgame qagame ui; do
 	cp "$mods/$m$dll" "$stage/$m$dll"
 done
-[ -n "${NOSTRIP:-}" ] || $strip "$stage"/* 2>/dev/null || $strip -x "$stage"/*
+# keep the function names: scripts/crash-trace.py and gdb read them from the release
+[ -n "${NOSTRIP:-}" ] || $strip -g "$stage"/* 2>/dev/null || $strip -x "$stage"/*
 
 args=()
 for m in cgame qagame ui; do

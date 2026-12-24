@@ -833,6 +833,13 @@ void Sys_SigHandler( int signal )
 
 	if( signalcaught )
 	{
+		static qboolean exiting = qfalse;
+
+		// even the exit crashes
+		if( exiting )
+			_Exit( 2 );
+		exiting = qtrue;
+
 		fprintf( stderr, "DOUBLE SIGNAL FAULT: Received signal %d, exiting...\n",
 			signal );
 	}
@@ -960,9 +967,13 @@ int main( int argc, char **argv )
 	Cvar_Get( "sa_engine_inuse", "1", CVAR_ROM );
 	NET_Init( );
 
+#ifdef _WIN32
 	signal( SIGILL, Sys_SigHandler );
 	signal( SIGFPE, Sys_SigHandler );
 	signal( SIGSEGV, Sys_SigHandler );
+#else
+	Sys_PruneCrashLogs( );
+#endif
 	signal( SIGTERM, Sys_SigHandler );
 	signal( SIGINT, Sys_SigHandler );
 
