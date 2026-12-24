@@ -726,12 +726,13 @@ void SV_FinalMessage( char *message ) {
 	
 	// send it a few times, ignoring rate, spread over a moment so one
 	// dropped burst on wifi doesn't leave players waiting for a server
-	// that is gone
+	// that is gone. Don't wait with NET_Sleep: that runs the packets that
+	// come in, and so the game, which may be what just crashed
 	for ( j = 0 ; j < 3 ; j++ ) {
 		if ( j ) {
 			int until = Sys_Milliseconds() + 50;
 			while ( Sys_Milliseconds() < until ) {
-				NET_Sleep( until - Sys_Milliseconds() );
+				Sys_Sleep( MAX( 0, until - Sys_Milliseconds() ) );
 			}
 		}
 		for (i=0, cl = svs.clients ; i < sv_maxclients->integer ; i++, cl++) {
