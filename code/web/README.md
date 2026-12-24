@@ -27,7 +27,7 @@ How it differs from the desktop builds
 * `scripts/web-shrink-pak.py` turns images without transparency into JPEG and
   long sounds into Ogg.  The first map then takes about 55 MB, later ones 2 to
   20 MB.  The menu shows after the first 5, and the rest follows meanwhile.
-* The page shows the intro, as H.264, while the game loads for the first time.
+* The page shows the intro, as H.264, while the game loads.
   It starts with a click, because Chrome allows no sound before one.
 * Settings are kept in the browser's `localStorage`, so each browser has its own.
 * The page has keys of its own to look after, see `input.js`.  In a window Ctrl

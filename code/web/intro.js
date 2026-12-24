@@ -1,16 +1,13 @@
 // The game's intro, for people to watch while it loads. It waits for a click on
 // its play button, as Chrome allows no sound before one, and the downloads have
-// a head start by then. People see it once and can skip it at any time.
+// a head start by then. It can be skipped at any time.
 
 const $ = id => document.getElementById(id);
-const SEEN = 'introWatched';
 
 export class Intro {
     constructor(url) {
         this.over = new Promise(resolve => { this.resolve = resolve; });
-        let seen = false;
-        try { seen = !!localStorage.getItem(SEEN); } catch { /* no storage, then every time */ }
-        if (!url || seen) {
+        if (!url) {
             this.resolve();
             return;
         }
@@ -19,7 +16,6 @@ export class Intro {
         const finish = () => {
             if (this.finished) return;
             this.finished = true;
-            try { localStorage.setItem(SEEN, '1'); } catch { /* as above */ }
             window.removeEventListener('keydown', key, true);
             video.pause();
             video.removeAttribute('src');
