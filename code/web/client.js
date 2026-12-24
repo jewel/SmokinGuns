@@ -195,6 +195,14 @@ function restoreSettings({ FS }) {
     try {
         saved = localStorage.getItem('smokinguns2.cfg');
     } catch { /* no storage, no settings */ }
+    if (saved && !saved.includes('seta web_bots ')) {
+        // from before single player came with bots: when every slot is still
+        // closed, web.cfg fills them
+        const slots = /^seta ui_(red|blue)team\d .*\n/gm;
+        if ((saved.match(slots) || []).every(l => l.endsWith('"0"\n'))) {
+            saved = saved.replace(slots, '').replace(/^seta ui_(actualN|n)etGametype .*\n/gim, '');
+        }
+    }
     if (saved) {
         FS.mkdirTree(SETTINGS.replace(/\/[^/]*$/, ''));
         FS.writeFile(SETTINGS, saved);
