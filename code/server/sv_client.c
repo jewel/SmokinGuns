@@ -197,8 +197,8 @@ void SV_GetChallenge(netadr_t from)
 #endif
 
 	challenge->pingTime = svs.time;
-	NET_OutOfBandPrint(NS_SERVER, challenge->adr, "challengeResponse %d %d %d",
-			   challenge->challenge, clientChallenge, com_protocol->integer);
+	NET_OutOfBandPrint(NS_SERVER, challenge->adr, "challengeResponse %d %d %d %s",
+			   challenge->challenge, clientChallenge, com_protocol->integer, PRODUCT_VERSION);
 }
 
 #ifndef STANDALONE
@@ -251,7 +251,7 @@ void SV_AuthorizeIpPacket( netadr_t from ) {
 	}
 	if ( !Q_stricmp( s, "accept" ) ) {
 		NET_OutOfBandPrint(NS_SERVER, challengeptr->adr,
-			"challengeResponse %d %d %d", challengeptr->challenge, challengeptr->clientChallenge, com_protocol->integer);
+			"challengeResponse %d %d %d %s", challengeptr->challenge, challengeptr->clientChallenge, com_protocol->integer, PRODUCT_VERSION);
 		return;
 	}
 	if ( !Q_stricmp( s, "unknown" ) ) {
@@ -495,7 +495,27 @@ void SV_DirectConnect( netadr_t from ) {
 		}
 	
 		challengeptr = &svs.challenges[i];
-		
+
+		// everyone has to run the very same version. Newer clients find out
+		// from our challengeResponse; this is for those that don't check it
+		if ( strcmp( Info_ValueForKey( userinfo, "cl_version" ), PRODUCT_VERSION ) )
+		{
+			char	theirs[64];
+
+			Q_strncpyz( theirs, Info_ValueForKey( userinfo, "cl_version" ), sizeof( theirs ) );
+			if ( !theirs[0] )
+				Q_strncpyz( theirs, "unknown", sizeof( theirs ) );
+
+			// they keep trying, so the message gets through eventually
+			NET_OutOfBandPrint( NS_SERVER, from, "print\nThe host runs version %s, but you have %s. "
+				"Everyone needs the same version.\n", PRODUCT_VERSION, theirs );
+			if ( !challengeptr->wasrefused )
+				Com_Printf( "Refused %s: they have version %s, this is %s\n",
+					NET_AdrToString( from ), theirs, PRODUCT_VERSION );
+			challengeptr->wasrefused = qtrue;
+			return;
+		}
+
 		if(challengeptr->wasrefused)
 		{
 			// Return silently, so that error messages written by the server keep being displayed.

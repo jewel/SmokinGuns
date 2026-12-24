@@ -69,7 +69,7 @@ if(NOT PRODUCT_VERSION)
 
         if(NOT GIT_TAG STREQUAL "${PRODUCT_VERSION}")
             execute_process(
-                COMMAND git show -s --pretty=format:%h
+                COMMAND git show -s --abbrev=10 --pretty=format:%h
                 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
                 OUTPUT_VARIABLE GIT_REV
                 OUTPUT_STRIP_TRAILING_WHITESPACE

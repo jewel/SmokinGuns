@@ -2714,6 +2714,22 @@ void CL_ConnectionlessPacket( netadr_t from, msg_t *msg ) {
 			}
 		}
 
+		// everyone has to run the very same version. Servers from before this
+		// check don't tell theirs
+		if(strcmp(Cmd_Argv(4), PRODUCT_VERSION))
+		{
+			char version[64];
+
+			Q_strncpyz(version, *Cmd_Argv(4) ? Cmd_Argv(4) : "an older version", sizeof(version));
+#ifdef __EMSCRIPTEN__
+			Com_Error(ERR_DROP, "The host runs %s, but this page has %s. "
+				  "Reload the page to get the current version.", version, PRODUCT_VERSION);
+#else
+			Com_Error(ERR_DROP, "The host runs %s, but you have %s. "
+				  "Everyone needs the same version.", version, PRODUCT_VERSION);
+#endif
+		}
+
 		// start sending challenge response instead of challenge request packets
 		clc.challenge = atoi(Cmd_Argv(1));
 		clc.state = CA_CHALLENGING;

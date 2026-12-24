@@ -70,6 +70,8 @@ Changes from the official Smokin' Guns 1.1 (2012)
 
 * Push-to-talk voice chat to everyone (T) or your team (V).
 * LAN servers show up in the server browser.
+* Everyone needs the same version as the host; anyone else is told which one
+  the host has.
 * 64 players by default.
 * A join window when a map starts, with your name, face, the team rosters
   and team buttons.  Players who pick a team during buy time play that round.
