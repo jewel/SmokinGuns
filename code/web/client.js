@@ -29,7 +29,6 @@ class Host {
     async waitFrame() {
         if (this.intro) {
             // the engine has started, and stays quiet until its first frame
-            this.intro.ready();
             await this.intro.over;
             this.intro = null;
         }
@@ -160,17 +159,20 @@ class Host {
             onRuntimeInitialized: () => {
                 this.input.start(this.module);
                 status('');
+                if (!map) this.fetchAhead(server);
             },
             print: text => console.log(text),
             printErr: text => console.log(text),
             onExit: () => this.end('You left the game.'),
             onAbort: what => this.end(`The game crashed: ${what}`),
         });
-        // while they look at the menu, get what they are about to need
-        if (!map) {
-            await this.pak.prefetch(this.files.common).catch(e => console.error('pak:', e));
-            if (server) await this.loadingMap((await server).map || '');
-        }
+    }
+
+    // while they watch the intro or look at the menu, get what they are about
+    // to need
+    async fetchAhead(server) {
+        await this.pak.prefetch(this.files.common).catch(e => console.error('pak:', e));
+        if (server) await this.loadingMap((await server).map || '');
     }
 
     end(text) {
