@@ -26,7 +26,7 @@ to download or install:
   to System Settings > Privacy & Security and click Open Anyway.  (Before
   macOS 15, right-click it and pick Open instead.)
 
-Version: 0.1.3.2
+Version: 0.1.3.3
 
 Changes from the official Smokin' Guns 1.1 (2012)
 ----

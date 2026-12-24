@@ -1,5 +1,5 @@
 set(PROJECT_NAME smokinguns)
-set(PROJECT_VERSION 0.1.3.2)
+set(PROJECT_VERSION 0.1.3.3)
 
 set(SERVER_NAME smokinguns_dedicated)
 set(CLIENT_NAME smokinguns)
