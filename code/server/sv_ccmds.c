@@ -1530,6 +1530,7 @@ void SV_AddOperatorCommands( void ) {
 	}
 #endif
 	Cmd_AddCommand ("kickbots", SV_KickBots_f);
+	Cmd_AddCommand ("lockname", SV_LockName_f);
 	Cmd_AddCommand ("kickall", SV_KickAll_f);
 	Cmd_AddCommand ("kicknum", SV_KickNum_f);
 	Cmd_AddCommand ("clientkick", SV_KickNum_f); // Legacy command
@@ -1580,6 +1581,7 @@ void SV_RemoveOperatorCommands( void ) {
 	Cmd_RemoveCommand ("clientkick");
 	Cmd_RemoveCommand ("kickall");
 	Cmd_RemoveCommand ("kickbots");
+	Cmd_RemoveCommand ("lockname");
 	Cmd_RemoveCommand ("banUser");
 	Cmd_RemoveCommand ("banClient");
 	Cmd_RemoveCommand ("status");

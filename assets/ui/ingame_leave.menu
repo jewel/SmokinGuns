@@ -228,7 +228,7 @@ itemDef {
 	forecolor 1 1 1 1
 	backcolor 1 1 1 1 
 	visible 1
-	action { exec "map_restart" ; close ingame_leave ; close ingame }
+	action { uiScript hostCommand "map_restart" ; close ingame_leave ; close ingame }
 	mouseEnter { show yes_alt  }
       	mouseExit { hide yes_alt }
 	}

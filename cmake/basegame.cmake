@@ -1,4 +1,4 @@
-if(NOT BUILD_GAME_LIBRARIES AND NOT BUILD_GAME_QVMS)
+if(NOT BUILD_GAME_LIBRARIES AND NOT BUILD_GAME_QVMS AND NOT EMSCRIPTEN)
     return()
 endif()
 
@@ -71,6 +71,7 @@ set(GAME_SOURCES
     ${SOURCE_DIR}/game/g_sg_utils.c
     ${SOURCE_DIR}/game/g_hit.c
     ${SOURCE_DIR}/game/g_unlagged.c
+    ${SOURCE_DIR}/game/g_host.c
 )
 
 set(GAME_BINARY_SOURCES ${SOURCE_DIR}/game/g_syscalls.c)
@@ -148,4 +149,12 @@ if(BUILD_GAME_QVMS)
         OUTPUT_NAME ${UI_MODULE}
         OUTPUT_DIRECTORY ${BASEGAME}/vm
         SOURCES ${UI_SOURCES_BASEGAME} ${UI_QVM_SOURCES})
+endif()
+
+if(EMSCRIPTEN)
+    include(utils/web_modules)
+
+    add_web_module(${CGAME_MODULE} CGAME ${CGAME_SOURCES_BASEGAME} ${CGAME_BINARY_SOURCES})
+    add_web_module(${GAME_MODULE} QAGAME ${GAME_SOURCES_BASEGAME} ${GAME_BINARY_SOURCES})
+    add_web_module(${UI_MODULE} UI ${UI_SOURCES_BASEGAME} ${UI_BINARY_SOURCES})
 endif()

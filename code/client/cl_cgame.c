@@ -24,6 +24,10 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 
 #include "client.h"
 
+#ifdef __EMSCRIPTEN__
+#include "../web/web_local.h"
+#endif
+
 #include "../botlib/botlib.h"
 
 #ifdef USE_MUMBLE
@@ -516,6 +520,10 @@ intptr_t CL_CgameSystemCalls( intptr_t *args ) {
 // if there is a map change while we are downloading at pk3.
 // ZOID
 		SCR_UpdateScreen();
+#ifdef __EMSCRIPTEN__
+		// the browser only shows it when it gets a turn
+		Web_WaitFrame();
+#endif
 		return 0;
 	case CG_CM_LOADMAP:
 		CL_CM_LoadMap( VMA(1) );
@@ -834,6 +842,10 @@ void CL_InitCGame( void ) {
 	info = cl.gameState.stringData + cl.gameState.stringOffsets[ CS_SERVERINFO ];
 	mapname = Info_ValueForKey( info, "mapname" );
 	Com_sprintf( cl.mapname, sizeof( cl.mapname ), "maps/%s.bsp", mapname );
+
+#ifdef __EMSCRIPTEN__
+	Web_LoadingMap( mapname, qfalse );
+#endif
 
 	// load the dll or bytecode
 	interpret = Cvar_VariableValue("vm_cgame");

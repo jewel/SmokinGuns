@@ -26,6 +26,10 @@ to download or install:
   to System Settings > Privacy & Security and click Open Anyway.  (Before
   macOS 15, right-click it and pick Open instead.)
 
+To play in a browser, run the browser server on a Linux (x86_64) machine:
+[smokinguns-browser-server-linux-x86_64](https://github.com/jewel/SmokinGuns/releases/latest/download/smokinguns-browser-server-linux-x86_64).
+It prints the addresses to open.  See [Playing in a browser](#playing-in-a-browser).
+
 Version: 0.1.3.3
 
 Changes from the official Smokin' Guns 1.1 (2012)
@@ -80,6 +84,25 @@ Changes from the official Smokin' Guns 1.1 (2012)
 * Many fixes for bots getting stuck, looping, or opening doors and trapdoors
   at the wrong time.
 
+Playing in a browser
+----
+
+The browser server is a single file too.  Whoever opens its address in Chrome or
+Edge (137 or later) gets the game, with nothing to install:
+
+    chmod +x smokinguns-browser-server-linux-x86_64
+    ./smokinguns-browser-server-linux-x86_64
+
+* Multiplayer in the menu joins the server's own game, which starts on a random
+  Bank Robbery map.  Single player runs in the browser, against bots.
+* Everybody can change the map, gametype, bots and settings from Game Setup.
+* Anybody who can reach the address can play, so keep it to your own network or
+  put a proxy with a login in front.
+* The first game downloads about 55 MB, and later maps 2 to 20 MB each.
+* `-addr :9000` listens on another port, `-maps 'dm_*'` starts on other maps,
+  and `-cfg my.cfg` adds settings for the game server.  `-help` lists the rest.
+* Voice chat, and Ctrl in full screen, need `https`, or `localhost`.
+
 Building
 ----
 
@@ -94,6 +117,9 @@ or, failing that, from <https://www.smokin-guns.org/downloads>.
 * macOS: `scripts/build-release.sh` on a Mac with Xcode's command line tools,
   CMake and Ninja (`brew install cmake ninja`).  The app runs on both Apple
   Silicon and Intel.
+* Browser server: `scripts/fetch-emsdk.sh` once for Emscripten, and then
+  `scripts/build-browser-server.sh`.  It also needs Go, CMake, Ninja, ffmpeg,
+  unzip and Pillow for Python.  See `code/web/README.md`.
 
 The results land in `dist/`.
 
@@ -102,7 +128,7 @@ Making a release
 
 1. Bump `PROJECT_VERSION` in `cmake/identity.cmake`.
 2. Tag the commit with the version, e.g. `v0.1.3.0`, and push the tag.
-3. GitHub Actions builds Linux, Windows and macOS and attaches them to a draft
+3. GitHub Actions builds Linux, Windows, macOS and the browser server and attaches them to a draft
    release.  When GitHub has no macOS runner free, that build is retried by
    itself; the zip from a Mac can also be attached by hand with
    `gh release upload v0.1.3.0 dist/smokinguns-macos.zip`.

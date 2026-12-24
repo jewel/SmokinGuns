@@ -365,6 +365,7 @@ void SV_SpawnServer( char *server, qboolean killBots );
 //
 void SV_GetChallenge(netadr_t from);
 
+void SV_LockName_f( void );
 void SV_DirectConnect( netadr_t from );
 
 #ifndef STANDALONE

@@ -448,6 +448,8 @@ itemDef {
       	type ITEM_TYPE_YESNO
 	text "Pure Server:"
 	cvar "setup_sv_pure"
+	cvarTest "ui_remoteHost"
+	hideCvar { "1" }
       	rect 447 360 128 12 
       	textalign ITEM_ALIGN_RIGHT
       	textalignx 80
@@ -469,7 +471,7 @@ itemDef {
 	cvar "ui_dedicated"
 	cvarFloatList { "No" 0 "LAN" 1 "Internet" 2 }
 	// can't switch to a dedicated server from inside the game
-	cvarTest "sv_running"
+	cvarTest "ui_hosting"
 	hideCvar { "1" }
 	rect 447 375 128 12 
 	textalign ITEM_ALIGN_RIGHT
@@ -577,6 +579,8 @@ itemDef {
       	type ITEM_TYPE_YESNO
 	text "Auto Download:"
 	cvar "setup_sv_allowDownload"
+	cvarTest "ui_remoteHost"
+	hideCvar { "1" }
 	rect 447 75 128 12 
 	textalign ITEM_ALIGN_RIGHT
 	textalignx 80
@@ -629,6 +633,8 @@ itemDef {
       	type ITEM_TYPE_NUMERICFIELD
 	text "Minimum Ping:"
 	cvar "setup_sv_minPing"
+	cvarTest "ui_remoteHost"
+	hideCvar { "1" }
       	rect 447 120 128 12 
       	textalign ITEM_ALIGN_RIGHT
       	textalignx 80
@@ -645,6 +651,8 @@ itemDef {
       	type ITEM_TYPE_NUMERICFIELD
 	text "Maximum Ping:"
 	cvar "setup_sv_maxPing"
+	cvarTest "ui_remoteHost"
+	hideCvar { "1" }
       	rect 447 135 128 12 
       	textalign ITEM_ALIGN_RIGHT
       	textalignx 80
@@ -736,6 +744,8 @@ itemDef {
       	type ITEM_TYPE_NUMERICFIELD
 	text "Max Rate:"
 	cvar "setup_sv_maxRate"
+	cvarTest "ui_remoteHost"
+	hideCvar { "1" }
       	rect 447 225 128 12 
       	textalign ITEM_ALIGN_RIGHT
       	textalignx 80
@@ -752,6 +762,8 @@ itemDef {
       	type ITEM_TYPE_NUMERICFIELD
 	text "Zombie Time:"
 	cvar "setup_sv_zombietime"
+	cvarTest "ui_remoteHost"
+	hideCvar { "1" }
       	rect 447 240 128 12 
 	maxchars 4
       	textalign ITEM_ALIGN_RIGHT
@@ -768,6 +780,8 @@ itemDef {
       	type ITEM_TYPE_NUMERICFIELD
 	text "Reconnect Limit:"
 	cvar "setup_sv_reconnectlimit"
+	cvarTest "ui_remoteHost"
+	hideCvar { "1" }
 	maxchars 4
       	rect 447 255 128 12 
       	textalign ITEM_ALIGN_RIGHT
@@ -783,6 +797,8 @@ itemDef {
       	type 4
 	text "Password:"
 	cvar "setup_g_password"
+	cvarTest "ui_remoteHost"
+	hideCvar { "1" }
       	rect 447 270 128 12 
 	maxchars 10
 	maxPaintChars 10
@@ -1369,7 +1385,7 @@ itemDef {
 	forecolor 1 1 1 1
 	backcolor 1 1 1 1
 	visible 1
-	cvarTest "sv_running"
+	cvarTest "ui_hosting"
 	showCvar { "1" }
 	action { close createserver ; uiScript setupApply }
 	mouseEnter { show apply_alt ; fadein message_apply }
@@ -1397,7 +1413,7 @@ itemDef {
 	textaligny 25
 	textscale .3
 	text "Exit to Main Menu"
-	cvarTest "sv_running"
+	cvarTest "ui_hosting"
 	hideCvar { "1" }
 	forecolor 1 1 1 1
 	decoration 
@@ -1415,7 +1431,7 @@ itemDef {
 	textaligny 25
 	textscale .3
 	text "Start Server"
-	cvarTest "sv_running"
+	cvarTest "ui_hosting"
 	hideCvar { "1" }
 	forecolor 1 1 1 1
 	decoration 
@@ -1433,7 +1449,7 @@ itemDef {
 	textaligny 25
 	textscale .3
 	text "Back Without Changing Anything"
-	cvarTest "sv_running"
+	cvarTest "ui_hosting"
 	showCvar { "1" }
 	forecolor 1 1 1 1
 	decoration 
@@ -1451,7 +1467,7 @@ itemDef {
 	textaligny 25
 	textscale .3
 	text "Start the Map Over With These Settings"
-	cvarTest "sv_running"
+	cvarTest "ui_hosting"
 	showCvar { "1" }
 	forecolor 1 1 1 1
 	decoration 

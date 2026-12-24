@@ -6,7 +6,8 @@ usage: make-pak.py OUT.pk3 SOURCE...
 Each SOURCE is a .pk3/.zip, a directory, or DEST=FILE to add one file
 under the name DEST. Sources are listed highest priority first: when two
 contain the same path (compared case-insensitively, as the game does),
-the first one wins. Members of existing paks are copied without
+the first one wins. Entries for directories are kept, as the player menu
+finds the models by them. Members of existing paks are copied without
 recompressing them, and QVM bytecode is dropped since the build
 carries native modules.
 """
@@ -29,7 +30,7 @@ class Writer:
 
     def wants(self, name):
         key = name.lower()
-        if key in self.seen or name.endswith("/") or key.endswith(SKIP_SUFFIXES):
+        if key in self.seen or key.endswith(SKIP_SUFFIXES):
             return False
         self.seen.add(key)
         return True
@@ -44,7 +45,9 @@ class Writer:
         self.central.append((bname, method, flags, dostime, dosdate, crc, csize, usize, offset))
 
     def add_bytes(self, name, data, mtime):
-        t = time.localtime(mtime)
+        # https://reproducible-builds.org/specs/source-date-epoch/
+        epoch = os.environ.get("SOURCE_DATE_EPOCH")
+        t = time.gmtime(int(epoch)) if epoch else time.localtime(mtime)
         dostime = (t.tm_hour << 11) | (t.tm_min << 5) | (t.tm_sec // 2)
         dosdate = (max(t.tm_year - 1980, 0) << 9) | (t.tm_mon << 5) | t.tm_mday
         comp = zlib.compressobj(9, zlib.DEFLATED, -15)

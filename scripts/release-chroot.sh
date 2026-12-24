@@ -4,14 +4,18 @@
 # is kept in $ROOT for the next run.
 #
 # usage: scripts/release-chroot.sh [DATA_DIR]
+#
+# With PART=server it only builds the dedicated server and its game module, for
+# scripts/build-browser-server.sh, into build-release-server.
 set -euo pipefail
 
 src=$(cd "$(dirname "$0")/.." && pwd)
 ROOT=${ROOT:-/opt/sgbuild}
 CMAKE_VERSION=3.31.6
 SDL_VERSION=2.32.8
+part=${PART:-client}
 data=${1:-$src/SmokinGuns.orig}
-data=$(cd "$data" && pwd)
+[ "$part" = server ] || data=$(cd "$data" && pwd)
 
 packages=ca-certificates,curl,git,ninja-build,pkg-config,python3,binutils,gcc,libc6-dev,\
 libx11-dev,libxext-dev,libxrandr-dev,libxcursor-dev,libxi-dev,libxinerama-dev,libxss-dev,\
@@ -50,7 +54,7 @@ if ! mountpoint -q "$ROOT/dev"; then
 	sudo mount --make-rslave "$ROOT/dev"
 fi
 bind "$src" "$ROOT/src"
-bind "$data" "$ROOT/data"
+[ "$part" = server ] || bind "$data" "$ROOT/data"
 sudo cp /etc/resolv.conf "$ROOT/etc/resolv.conf"
 
 sudo chroot "$ROOT" /bin/bash -euo pipefail -c "
@@ -59,7 +63,7 @@ if [ ! -x cmake/bin/cmake ]; then
 	curl -sSL https://github.com/Kitware/CMake/releases/download/v$CMAKE_VERSION/cmake-$CMAKE_VERSION-linux-x86_64.tar.gz | tar xz
 	mv cmake-$CMAKE_VERSION-linux-x86_64 cmake
 fi
-if [ ! -f sdl2/lib/libSDL2.a ]; then
+if [ $part != server ] && [ ! -f sdl2/lib/libSDL2.a ]; then
 	curl -sSL https://github.com/libsdl-org/SDL/releases/download/release-$SDL_VERSION/SDL2-$SDL_VERSION.tar.gz | tar xz
 	/opt/cmake/bin/cmake -S SDL2-$SDL_VERSION -B SDL2-$SDL_VERSION/build -G Ninja \
 		-DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/opt/sdl2 \
@@ -69,6 +73,15 @@ if [ ! -f sdl2/lib/libSDL2.a ]; then
 	ninja -C SDL2-$SDL_VERSION/build install
 fi
 "
+
+if [ "$part" = server ]; then
+	sudo chroot --userspec="$(id -u):$(id -g)" "$ROOT" /usr/bin/env -i HOME=/tmp PATH=/opt/cmake/bin:/usr/bin:/bin \
+		/bin/bash -euo pipefail -c '
+		cmake -S /src -B /src/build-release-server -G Ninja -DCMAKE_BUILD_TYPE=Release \
+			-DBUILD_CLIENT=OFF -DBUILD_GAME_QVMS=OFF -DCMAKE_SHARED_LINKER_FLAGS=-static-libgcc
+		cmake --build /src/build-release-server'
+	exit
+fi
 
 # build as the calling user so the outputs in the workspace are theirs
 sudo chroot --userspec="$(id -u):$(id -g)" "$ROOT" /usr/bin/env -i HOME=/tmp PATH=/usr/bin:/bin \

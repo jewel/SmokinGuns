@@ -1038,6 +1038,8 @@ Generates and draws a game scene and status information at the given time.
 void CG_DrawActiveFrame( int serverTime, stereoFrame_t stereoView, qboolean demoPlayback ) {
 	int		inwater;
 
+	CG_UpdateScreenSize();
+
 	cg.time = serverTime;
 
 #ifdef SMOKINGUNS

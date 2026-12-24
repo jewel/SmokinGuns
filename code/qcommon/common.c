@@ -2374,6 +2374,9 @@ For controlling environment variables
 void Com_ExecuteCfg(void)
 {
 	Cbuf_ExecuteText(EXEC_NOW, "exec default.cfg\n");
+#ifdef __EMSCRIPTEN__
+	Cbuf_ExecuteText(EXEC_NOW, "exec web.cfg\n");
+#endif
 	Cbuf_Execute(); // Always execute after exec to prevent text buffer overflowing
 
 	if(!Com_SafeMode())
@@ -2865,7 +2868,7 @@ void Com_Init( char *commandLine ) {
 	if ( !Com_AddStartupCommands() ) {
 		// if the user didn't give any commands, run default action
 		if ( !com_dedicated->integer ) {
-#ifdef CINEMATICS_LOGO
+#if defined( CINEMATICS_LOGO ) && !defined( __EMSCRIPTEN__ ) // the page plays it
 			Cbuf_AddText ("cinematic " CINEMATICS_LOGO "\n");
 #endif
 #ifdef CINEMATICS_INTRO

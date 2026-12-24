@@ -35,6 +35,10 @@ and one exported function: Perform
 
 #include "vm_local.h"
 
+#ifdef __EMSCRIPTEN__
+#include "../web/web_local.h"
+#endif
+
 
 vm_t	*currentVM = NULL;
 vm_t	*lastVM    = NULL;
@@ -609,6 +613,16 @@ vm_t *VM_Create( const char *module, intptr_t (*systemCalls)(intptr_t *),
 	vm = &vmTable[i];
 
 	Q_strncpyz(vm->name, module, sizeof(vm->name));
+
+#ifdef __EMSCRIPTEN__
+	// the browser build has them linked in
+	vm->dllHandle = Web_LoadModule(module, &vm->entryPoint, VM_DllSyscall);
+	if(vm->dllHandle)
+	{
+		vm->systemCall = systemCalls;
+		return vm;
+	}
+#endif
 
 	// a release build carries its own native modules; they always win
 	// over anything found on disk, which may be from an older release

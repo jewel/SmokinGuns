@@ -168,6 +168,59 @@ int ZCALLBACK ferror_file_func (opaque, stream)
     return ret;
 }
 
+#ifdef __EMSCRIPTEN__
+/* The browser build has one pak, which it fetches piece by piece */
+#include "../web/web_local.h"
+
+static voidpf ZCALLBACK web_open(voidpf opaque, const char *filename, int mode)
+{
+    if (strcmp(filename, WEB_PAK_PATH) || !Web_PakSize())
+        return NULL;
+    return calloc(1, sizeof(long));
+}
+
+static uLong ZCALLBACK web_read(voidpf opaque, voidpf stream, void *buf, uLong size)
+{
+    int len = Web_PakRead(buf, *(long *)stream, size);
+
+    *(long *)stream += len;
+    return len;
+}
+
+static uLong ZCALLBACK web_write(voidpf opaque, voidpf stream, const void *buf, uLong size)
+{
+    return 0;
+}
+
+static long ZCALLBACK web_tell(voidpf opaque, voidpf stream)
+{
+    return *(long *)stream;
+}
+
+static long ZCALLBACK web_seek(voidpf opaque, voidpf stream, uLong offset, int origin)
+{
+    long *pos = stream;
+
+    if (origin == ZLIB_FILEFUNC_SEEK_CUR)
+        offset += *pos;
+    else if (origin == ZLIB_FILEFUNC_SEEK_END)
+        offset += Web_PakSize();
+    *pos = offset;
+    return 0;
+}
+
+static int ZCALLBACK web_close(voidpf opaque, voidpf stream)
+{
+    free(stream);
+    return 0;
+}
+
+static int ZCALLBACK web_error(voidpf opaque, voidpf stream)
+{
+    return 0;
+}
+#endif
+
 void fill_fopen_filefunc (pzlib_filefunc_def)
   zlib_filefunc_def* pzlib_filefunc_def;
 {
@@ -179,4 +232,13 @@ void fill_fopen_filefunc (pzlib_filefunc_def)
     pzlib_filefunc_def->zclose_file = fclose_file_func;
     pzlib_filefunc_def->zerror_file = ferror_file_func;
     pzlib_filefunc_def->opaque = NULL;
+#ifdef __EMSCRIPTEN__
+    pzlib_filefunc_def->zopen_file = web_open;
+    pzlib_filefunc_def->zread_file = web_read;
+    pzlib_filefunc_def->zwrite_file = web_write;
+    pzlib_filefunc_def->ztell_file = web_tell;
+    pzlib_filefunc_def->zseek_file = web_seek;
+    pzlib_filefunc_def->zclose_file = web_close;
+    pzlib_filefunc_def->zerror_file = web_error;
+#endif
 }

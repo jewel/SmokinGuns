@@ -23,6 +23,10 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "../qcommon/q_shared.h"
 #include "../qcommon/qcommon.h"
 
+#ifdef __EMSCRIPTEN__
+#include "../web/web_local.h"
+#endif
+
 #ifdef _WIN32
 #	include <winsock2.h>
 #	include <ws2tcpip.h>
@@ -366,6 +370,11 @@ Sys_StringToAdr
 qboolean Sys_StringToAdr( const char *s, netadr_t *a, netadrtype_t family ) {
 	struct sockaddr_storage sadr;
 	sa_family_t fam;
+
+#ifdef __EMSCRIPTEN__
+	Web_StringToAdr( a );
+	return qtrue;
+#endif
 	
 	switch(family)
 	{
@@ -690,6 +699,12 @@ void Sys_SendPacket( int length, const void *data, netadr_t to ) {
 		Com_Error( ERR_FATAL, "Sys_SendPacket: bad address type" );
 		return;
 	}
+
+#ifdef __EMSCRIPTEN__
+	if( to.type == NA_IP )
+		Web_SendPacket( length, data );
+	return;
+#endif
 
 	if( (ip_socket == INVALID_SOCKET && to.type == NA_IP) ||
 		(ip_socket == INVALID_SOCKET && to.type == NA_BROADCAST) ||
@@ -1542,6 +1557,11 @@ void NET_Config( qboolean enableNetworking ) {
 	// get any latched changes to cvars
 	modified = NET_GetCvars();
 
+#ifdef __EMSCRIPTEN__
+	// there are no sockets to open, see web_net.c
+	return;
+#endif
+
 	if( !net_enabled->integer ) {
 		enableNetworking = 0;
 	}
@@ -1699,6 +1719,24 @@ Sleeps msec or until something happens on the network
 */
 void NET_Sleep(int msec)
 {
+#ifdef __EMSCRIPTEN__
+	// packets come in between frames, so there is no point in waiting here
+	byte data[MAX_MSGLEN + 1];
+	netadr_t from;
+	msg_t netmsg;
+	int length;
+
+	Web_StringToAdr(&from);
+	while((length = Web_GetPacket(data, MAX_MSGLEN)) >= 0)
+	{
+		MSG_Init(&netmsg, data, sizeof(data));
+		netmsg.cursize = length;
+
+		// a game played here is only played here
+		if(length && !com_sv_running->integer)
+			CL_PacketEvent(from, &netmsg);
+	}
+#else
 	struct timeval timeout;
 	fd_set fdr;
 	int retval;
@@ -1741,6 +1779,7 @@ void NET_Sleep(int msec)
 		Com_Printf("Warning: select() syscall failed: %s\n", NET_ErrorString());
 	else if(retval > 0)
 		NET_Event(&fdr);
+#endif
 }
 
 /*

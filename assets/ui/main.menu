@@ -87,7 +87,7 @@ itemDef {
 	mouseEnter { show joinserver_pic ; fadein text_joinserver }
 	mouseExit { hide joinserver_pic ; fadeout text_joinserver }
       	action { play "sound/misc/menu4.wav" ; 
-		open pop_multiplayer }
+		uiScript multiplayer }
       	visible 1
     	}
 
@@ -100,7 +100,7 @@ itemDef {
 	mouseEnter { show joinserver_pic ; fadein text_joinserver }
 	mouseExit { hide joinserver_pic ; fadeout text_joinserver }
       	action { play "sound/misc/menu4.wav" ; 
-		open pop_multiplayer }
+		uiScript multiplayer }
       	visible 1
     	}
 
