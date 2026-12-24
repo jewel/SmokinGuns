@@ -128,12 +128,13 @@ Making a release
 
 1. Bump `PROJECT_VERSION` in `cmake/identity.cmake`.
 2. Tag the commit with the version, e.g. `v0.1.3.0`, and push the tag.
-3. GitHub Actions builds Linux, Windows, macOS and the browser server and attaches them to a draft
-   release.  When GitHub has no macOS runner free, that build is retried by
-   itself; the zip from a Mac can also be attached by hand with
-   `gh release upload v0.1.3.0 dist/smokinguns-macos.zip`.
-4. Try the builds, then publish the draft with "Set as the latest release"
-   ticked: the download links above go to whichever release that is.
+3. GitHub Actions builds Linux, Windows, macOS and the browser server, attaches
+   them to a draft release and publishes it as the latest, which the download
+   links above go to.  When GitHub has no macOS runner free, that build is
+   retried by itself.
+4. If a build fails, the release stays a draft.  A missing build can be attached
+   by hand, e.g. `gh release upload v0.1.3.0 dist/smokinguns-macos.zip`, and the
+   draft published with "Set as the latest release" ticked.
 
 License
 ----
