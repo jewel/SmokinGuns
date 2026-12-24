@@ -5,7 +5,8 @@ The game in the browser
 web server.  It runs in current Chrome and Edge (137 or later), which can pause
 WebAssembly while something is fetched (JSPI) and capture the keyboard.
 
-    . /path/to/emsdk/emsdk_env.sh
+    scripts/fetch-emsdk.sh
+    . build-emsdk/emsdk_env.sh
     scripts/build-web.sh dist/web
 
 The build is made with emsdk 7.0.5 and also needs CMake, Ninja, ffmpeg, unzip and
@@ -34,6 +35,26 @@ How it differs from the desktop builds
   never reaches the game, because Ctrl+W would close the tab.  C crouches.
   Losing the mouse counts as Esc.
 
+The browser server
+----
+
+`server/` is a Go program that does everything below: it serves the build,
+starts the dedicated server when the first person opens the page, passes packets
+between the two, and stops the dedicated server ten minutes after the last one
+left.  The next game starts over with the settings of `server/server.cfg`.
+
+`scripts/build-browser-server.sh` makes the release of it, a single file with
+the build, the dedicated server and the game data in it.  `server/dev.sh` runs it
+from the builds in a checkout.  The options can also be set in the environment:
+
+| Option | Environment | What it is |
+| --- | --- | --- |
+| `-addr` | `PORT` | Where to listen, `:8080` by default. |
+| `-cfg` | `SERVER_CFG` | A file with more settings for the dedicated server. |
+| `-maps` | `MAPS` | The maps to start on, `br_*` by default. |
+| `-user-header` | `USER_HEADER` | The request header in which a proxy says who is signed in.  Their name is then made from the address, pat.smith@example.com being "Pat Smith", and can't be changed. Only use this when nobody can get around the proxy. |
+| `-web`, `-game` | `WEB_DIR`, `GAME_DIR` | Directories to use instead of what is in the file. |
+
 What the web server has to do
 ----
 
@@ -57,7 +78,7 @@ The relay
 ----
 
 A browser can't send UDP packets, so the page opens a WebSocket to a relay
-beside the game server.  `super/` has one.
+beside the game server.  The browser server has one.
 
 * The relay's first message is text: `{"session": "...", "map": "..."}`, sent
   once the game server answers.  The session is different for each start of the

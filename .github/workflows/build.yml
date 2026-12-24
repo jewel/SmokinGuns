@@ -1,4 +1,5 @@
-# Builds the single-file releases for Linux, Windows and macOS.
+# Builds the single-file releases for Linux, Windows and macOS, and the browser
+# server.
 #
 # A push to the main branch only checks that they build: each one is over
 # 400 MB, too big to keep as workflow artifacts. A version tag (v0.1.3.0 and
@@ -60,6 +61,14 @@ jobs:
           deps: brew install ninja
           build: scripts/build-release.sh
           file: dist/smokinguns-macos.zip
+        - name: Browser server
+          runner: ubuntu-24.04
+          deps: >-
+            sudo apt-get update &&
+            sudo apt-get install -y debootstrap ninja-build ffmpeg unzip python3-pil &&
+            scripts/fetch-emsdk.sh
+          build: scripts/build-browser-server.sh
+          file: dist/smokinguns-browser-server-linux-x86_64
     runs-on: ${{ matrix.runner }}
     steps:
     - uses: actions/checkout@v4
