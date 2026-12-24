@@ -30,7 +30,7 @@ To play in a browser, run the browser server on a Linux (x86_64) machine:
 [smokinguns-browser-server-linux-x86_64](https://github.com/jewel/SmokinGuns/releases/latest/download/smokinguns-browser-server-linux-x86_64).
 It prints the addresses to open.  See [Playing in a browser](#playing-in-a-browser).
 
-Version: 0.1.3.4
+Version: 0.1.3.5
 
 Changes from the official Smokin' Guns 1.1 (2012)
 ----
