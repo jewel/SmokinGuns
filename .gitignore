@@ -47,3 +47,6 @@ profile
 *.opensdf
 *.suo
 /.vs
+
+# the deploy token for Super
+/.super-token
