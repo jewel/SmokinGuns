@@ -747,7 +747,12 @@ void Sys_SendPacket( int length, const void *data, netadr_t to ) {
 			return;
 		}
 
-		Com_Printf( "Sys_SendPacket: %s\n", NET_ErrorString() );
+		// the server browser searches the LAN every second, don't fill the
+		// console when there is no network
+		if( to.type == NA_BROADCAST || to.type == NA_MULTICAST6 )
+			Com_DPrintf( "Sys_SendPacket: %s\n", NET_ErrorString() );
+		else
+			Com_Printf( "Sys_SendPacket: %s\n", NET_ErrorString() );
 	}
 
 	if( to.type == NA_BROADCAST && !usingSocks ) {

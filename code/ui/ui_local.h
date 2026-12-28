@@ -755,6 +755,9 @@ typedef struct serverStatus_s {
 	int		numDisplayServers;
 	int		numPlayersOnServers;
 	int		nextDisplayRefresh;
+	int		nextLocalScan;
+	char	selectedAddress[MAX_ADDRESSLENGTH];	// of currentServer
+	char	selectedMap[MAX_QPATH];				// the map previewed for it
 	int		nextSortTime;
 	qhandle_t currentServerPreview;
 	int		currentServerCinematic;

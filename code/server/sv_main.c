@@ -608,18 +608,22 @@ void SVC_Info( netadr_t from ) {
 		return;
 	}
 
-	// Prevent using getinfo as an amplifier
-	if ( SVC_RateLimitAddress( from, 10, 1000 ) ) {
-		Com_DPrintf( "SVC_Info: rate limit from %s exceeded, dropping request\n",
-			NET_AdrToString( from ) );
-		return;
-	}
+	// Every server browser on the LAN asks once a second. Counting those would
+	// use up the limits, which connecting players share.
+	if ( !Sys_IsLANAddress( from ) ) {
+		// Prevent using getinfo as an amplifier
+		if ( SVC_RateLimitAddress( from, 10, 1000 ) ) {
+			Com_DPrintf( "SVC_Info: rate limit from %s exceeded, dropping request\n",
+				NET_AdrToString( from ) );
+			return;
+		}
 
-	// Allow getinfo to be DoSed relatively easily, but prevent
-	// excess outbound bandwidth usage when being flooded inbound
-	if ( SVC_RateLimit( &outboundLeakyBucket, 10, 100 ) ) {
-		Com_DPrintf( "SVC_Info: rate limit exceeded, dropping request\n" );
-		return;
+		// Allow getinfo to be DoSed relatively easily, but prevent
+		// excess outbound bandwidth usage when being flooded inbound
+		if ( SVC_RateLimit( &outboundLeakyBucket, 10, 100 ) ) {
+			Com_DPrintf( "SVC_Info: rate limit exceeded, dropping request\n" );
+			return;
+		}
 	}
 
 	/*

@@ -4201,6 +4201,10 @@ void Menu_SetFeederSelection(menuDef_t *menu, int feeder, int index, const char 
 					listPtr->cursorPos = 0;
 					listPtr->startPos = 0;
 				}
+				if (feeder == FEEDER_SERVERS) {
+					// the arrow keys go on from here
+					((listBoxDef_t*)menu->items[i]->typeData)->cursorPos = index;
+				}
 				menu->items[i]->cursorPos = index;
 				DC->feederSelection(menu->items[i]->special, menu->items[i]->cursorPos);
 #ifdef SMOKINGUNS

@@ -2346,7 +2346,9 @@ static void UI_DrawSelectedPlayer(rectDef_t *rect, float scale, vec4_t color, in
 }
 
 static void UI_DrawServerRefreshDate(rectDef_t *rect, float scale, vec4_t color, int textStyle) {
-	if (uiInfo.serverStatus.refreshActive) {
+	if (ui_netSource.integer == UIAS_LOCAL) {
+		Text_Paint(rect->x, rect->y, scale, color, "Watching the local network for games", 0, 0, textStyle);
+	} else if (uiInfo.serverStatus.refreshActive) {
 		vec4_t lowLight, newColor;
 		lowLight[0] = 0.8 * color[0];
 		lowLight[1] = 0.8 * color[1];
@@ -2793,6 +2795,13 @@ static qboolean UI_OwnerDrawVisible(int flags) {
 				vis = qfalse;
 			}
 			flags &= ~UI_SHOW_NOTFAVORITESERVERS;
+		}
+		if (flags & UI_SHOW_NOTLOCALSERVERS) {
+			// this assumes you only put this type of display flag on something showing in the proper context
+			if (ui_netSource.integer == UIAS_LOCAL) {
+				vis = qfalse;
+			}
+			flags &= ~UI_SHOW_NOTLOCALSERVERS;
 		}
 		if (flags & UI_SHOW_ANYTEAMGAME) {
 			if (uiInfo.gameTypes[ui_gameType.integer].gtEnum <= GT_TEAM ) {
@@ -5111,6 +5120,48 @@ static void UI_BinaryServerInsertion(int num) {
 
 /*
 ==================
+UI_BuildLocalServerList
+
+Every game on the local network, without any of the filters. The servers come
+and go while the list is shown, so the selection follows the server's address.
+==================
+*/
+static void UI_BuildLocalServerList( void ) {
+	serverStatus_t *s = &uiInfo.serverStatus;
+	char info[MAX_STRING_CHARS];
+	int i, count, selected;
+
+	count = Com_Clamp(0, MAX_DISPLAY_SERVERS, trap_LAN_GetServerCount(AS_LOCAL));
+	s->numDisplayServers = count;
+	s->numPlayersOnServers = 0;
+	if (!count) {
+		// an empty slot, so that the selection has no map to preview
+		s->displayServers[0] = 0;
+	}
+	for (i = 0; i < count; i++) {
+		s->displayServers[i] = i;
+		trap_LAN_GetServerInfo(AS_LOCAL, i, info, sizeof(info));
+		s->numPlayersOnServers += atoi(Info_ValueForKey(info, "clients"));
+	}
+	UI_ServersSort(s->sortKey, qtrue);
+
+	selected = 0;
+	for (i = 0; i < count; i++) {
+		trap_LAN_GetServerInfo(AS_LOCAL, s->displayServers[i], info, sizeof(info));
+		if (!strcmp(Info_ValueForKey(info, "addr"), s->selectedAddress)) {
+			selected = i;
+			break;
+		}
+	}
+	trap_LAN_GetServerInfo(AS_LOCAL, s->displayServers[selected], info, sizeof(info));
+	if (selected != s->currentServer || strcmp(Info_ValueForKey(info, "addr"), s->selectedAddress) ||
+		strcmp(Info_ValueForKey(info, "mapname"), s->selectedMap)) {
+		Menu_SetFeederSelection(NULL, FEEDER_SERVERS, selected, "joinserver");
+	}
+}
+
+/*
+==================
 UI_BuildServerDisplayList
 ==================
 */
@@ -5144,6 +5195,11 @@ static void UI_BuildServerDisplayList(int force) {
 		uiInfo.serverStatus.motdWidth = -1;
 	}
 
+	if (ui_netSource.integer == UIAS_LOCAL) {
+		UI_BuildLocalServerList();
+		return;
+	}
+
 	lanSource = UI_SourceForLAN();
 
 	if (force) {
@@ -5173,7 +5229,7 @@ static void UI_BuildServerDisplayList(int force) {
 
 	// get the server count (comes from the master)
 	count = trap_LAN_GetServerCount(lanSource);
-	if (count == -1 || (ui_netSource.integer == UIAS_LOCAL && count == 0) ) {
+	if (count == -1) {
 		// still waiting on a response from the master
 		uiInfo.serverStatus.numDisplayServers = 0;
 		uiInfo.serverStatus.numPlayersOnServers = 0;
@@ -6047,7 +6103,9 @@ static void UI_FeederSelection(float feederID, int index) {
 			trap_CIN_StopCinematic(uiInfo.serverStatus.currentServerCinematic);
 			uiInfo.serverStatus.currentServerCinematic = -1;
 		}
+		Q_strncpyz(uiInfo.serverStatus.selectedAddress, Info_ValueForKey(info, "addr"), sizeof(uiInfo.serverStatus.selectedAddress));
 		mapName = Info_ValueForKey(info, "mapname");
+		Q_strncpyz(uiInfo.serverStatus.selectedMap, mapName, sizeof(uiInfo.serverStatus.selectedMap));
 		if (mapName && *mapName) {
 			uiInfo.serverStatus.currentServerCinematic = trap_CIN_PlayCinematic(va("%s.roq", mapName), 0, 0, 0, 0, (CIN_loop | CIN_silent) );
 		}
@@ -7699,6 +7757,29 @@ static int ArenaServers_MaxPing( void ) {
 
 /*
 =================
+UI_PollLocalServers
+
+Keep looking for games on the local network while the browser shows them
+=================
+*/
+#define LOCAL_SCAN_INTERVAL	1000
+
+static void UI_PollLocalServers( void )
+{
+	menuDef_t *menu = Menus_FindByName("joinserver");
+
+	if (!menu || !(menu->window.flags & WINDOW_VISIBLE) || !(trap_Key_GetCatcher() & KEYCATCH_UI)) {
+		return;
+	}
+	if (uiInfo.uiDC.realTime >= uiInfo.serverStatus.nextLocalScan) {
+		uiInfo.serverStatus.nextLocalScan = uiInfo.uiDC.realTime + LOCAL_SCAN_INTERVAL;
+		trap_Cmd_ExecuteText( EXEC_NOW, "localservers poll\n" );
+	}
+	UI_BuildServerDisplayList(qtrue);
+}
+
+/*
+=================
 UI_DoServerRefresh
 =================
 */
@@ -7706,18 +7787,16 @@ static void UI_DoServerRefresh( void )
 {
 	qboolean wait = qfalse;
 
+	if (ui_netSource.integer == UIAS_LOCAL) {
+		UI_PollLocalServers();
+		return;
+	}
 	if (!uiInfo.serverStatus.refreshActive) {
 		return;
 	}
 	if (ui_netSource.integer != UIAS_FAVORITES) {
-		if (ui_netSource.integer == UIAS_LOCAL) {
-			if (!trap_LAN_GetServerCount(AS_LOCAL)) {
-				wait = qtrue;
-			}
-		} else {
-			if (trap_LAN_GetServerCount(AS_GLOBAL) < 0) {
-				wait = qtrue;
-			}
+		if (trap_LAN_GetServerCount(AS_GLOBAL) < 0) {
+			wait = qtrue;
 		}
 	}
 
@@ -7766,6 +7845,14 @@ static void UI_StartServerRefresh(qboolean full)
 	int		lanSource;
 
 	qtime_t q;
+
+	if (ui_netSource.integer == UIAS_LOCAL) {
+		// UI_PollLocalServers does the work, have it scan right away
+		uiInfo.serverStatus.refreshActive = qfalse;
+		uiInfo.serverStatus.nextLocalScan = 0;
+		return;
+	}
+
 	trap_RealTime(&q);
 	trap_Cvar_Set( va("ui_lastServerRefresh_%i", ui_netSource.integer), va("%s-%i, %i at %i:%i", MonthAbbrev[q.tm_mon],q.tm_mday, 1900+q.tm_year,q.tm_hour,q.tm_min));
 
@@ -7786,12 +7873,6 @@ static void UI_StartServerRefresh(qboolean full)
 	// reset all the pings
 	trap_LAN_ResetPings(lanSource);
 	//
-	if( ui_netSource.integer == UIAS_LOCAL ) {
-		trap_Cmd_ExecuteText( EXEC_NOW, "localservers\n" );
-		uiInfo.serverStatus.refreshtime = uiInfo.uiDC.realTime + 1000;
-		return;
-	}
-
 	uiInfo.serverStatus.refreshtime = uiInfo.uiDC.realTime + 5000;
 #ifdef SMOKINGUNS
 		if( ui_netSource.integer >= UIAS_GLOBALS && ui_netSource.integer <= UIAS_GLOBAL5 ) {

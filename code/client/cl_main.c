@@ -3901,6 +3901,24 @@ static void CL_SetServerInfoByAddress(netadr_t from, const char *info, int ping)
 
 /*
 ===================
+CL_SetLocalServerInfo
+
+A server answered the scan of the local network
+===================
+*/
+static void CL_SetLocalServerInfo( int n, const char *infoString ) {
+	serverInfo_t	*server = &cls.localServers[n];
+	int				now = Sys_Milliseconds();
+
+	// the browser takes a ping of 0 for no answer
+	CL_SetServerInfo( server, infoString, MAX( now - cls.localScanTime, 1 ) );
+	// NOTE: make sure these types are in sync with the netnames strings in the UI
+	server->netType = server->adr.type == NA_IP6 ? 2 : 1;
+	cls.localServerSeen[n] = now;
+}
+
+/*
+===================
 CL_ServerInfoPacket
 ===================
 */
@@ -3989,8 +4007,12 @@ void CL_ServerInfoPacket( netadr_t from, msg_t *msg ) {
 			break;
 		}
 
-		// avoid duplicate
 		if ( NET_CompareAdr( from, cls.localServers[i].adr ) ) {
+			// each scan reaches a server several times, only the first answer counts
+			if ( cls.localServerSeen[i] >= cls.localScanTime ) {
+				return;
+			}
+			CL_SetLocalServerInfo( i, infoString );
 			return;
 		}
 	}
@@ -4003,6 +4025,7 @@ void CL_ServerInfoPacket( netadr_t from, msg_t *msg ) {
 	// add this to the list
 	cls.numlocalservers = i+1;
 	CL_InitServerInfo( &cls.localServers[i], &from );
+	CL_SetLocalServerInfo( i, infoString );
 
 	Q_strncpyz( info, MSG_ReadString( msg ), MAX_INFO_STRING );
 	if (strlen(info)) {
@@ -4200,24 +4223,63 @@ void CL_ServerStatusResponse( netadr_t from, msg_t *msg ) {
 
 /*
 ==================
+CL_DropSilentLocalServers
+
+Forget the local servers that stopped answering, keeping the others in order
+==================
+*/
+#define LOCAL_SERVER_TIMEOUT	5000
+
+static void CL_DropSilentLocalServers( void ) {
+	int		i, kept = 0;
+	int		now = Sys_Milliseconds();
+
+	for ( i = 0 ; i < cls.numlocalservers ; i++ ) {
+		if ( now - cls.localServerSeen[i] > LOCAL_SERVER_TIMEOUT ) {
+			continue;
+		}
+		if ( kept != i ) {
+			cls.localServers[kept] = cls.localServers[i];
+			cls.localServerSeen[kept] = cls.localServerSeen[i];
+		}
+		kept++;
+	}
+	for ( i = kept ; i < cls.numlocalservers ; i++ ) {
+		Com_Memset( &cls.localServers[i], 0, sizeof( cls.localServers[i] ) );
+	}
+	cls.numlocalservers = kept;
+}
+
+/*
+==================
 CL_LocalServers_f
+
+"localservers poll" is what the server browser repeats while it is open: it
+says nothing, and keeps the servers already found
 ==================
 */
 void CL_LocalServers_f( void ) {
 	char		*message;
 	int			i, j;
 	netadr_t	to;
+	qboolean	poll = !Q_stricmp( Cmd_Argv( 1 ), "poll" );
 
-	Com_Printf( "Scanning for servers on the local network...\n");
-
-	// reset the list, waiting for response
-	cls.numlocalservers = 0;
 	cls.pingUpdateSource = AS_LOCAL;
+	cls.localScanTime = Sys_Milliseconds();
 
-	for (i = 0; i < MAX_OTHER_SERVERS; i++) {
-		qboolean b = cls.localServers[i].visible;
-		Com_Memset(&cls.localServers[i], 0, sizeof(cls.localServers[i]));
-		cls.localServers[i].visible = b;
+	if ( poll ) {
+		CL_DropSilentLocalServers();
+	} else {
+		Com_Printf( "Scanning for servers on the local network...\n");
+
+		// reset the list, waiting for response
+		cls.numlocalservers = 0;
+
+		for (i = 0; i < MAX_OTHER_SERVERS; i++) {
+			qboolean b = cls.localServers[i].visible;
+			Com_Memset(&cls.localServers[i], 0, sizeof(cls.localServers[i]));
+			cls.localServers[i].visible = b;
+		}
 	}
 	Com_Memset( &to, 0, sizeof( to ) );
 
@@ -4226,8 +4288,8 @@ void CL_LocalServers_f( void ) {
 	// can use that to prevent spoofed server responses from invalid ip
 	message = "\377\377\377\377getinfo xxx";
 
-	// send each message twice in case one is dropped
-	for ( i = 0 ; i < 2 ; i++ ) {
+	// send each message twice in case one is dropped, a poll comes again anyway
+	for ( i = 0 ; i < ( poll ? 1 : 2 ) ; i++ ) {
 		// send a broadcast packet on each server port
 		// we support multiple server ports so a single machine
 		// can nicely run multiple servers

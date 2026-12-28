@@ -131,6 +131,7 @@ itemDef {
 	name gametypefield
 	style 0	
 	textstyle 6
+	ownerdrawFlag UI_SHOW_NOTLOCALSERVERS
 	text "Type:"
 	ownerdraw UI_JOINGAMETYPE
     	rect 275 20 160 40 
@@ -457,6 +458,7 @@ itemDef {
 
 itemDef {
       	name refreshSource
+	ownerdrawFlag UI_SHOW_NOTLOCALSERVERS
       	text "Get New List"
 	type 1
       	textscale .25
@@ -489,6 +491,7 @@ itemDef {
 
 itemDef {
       	name refreshFilter
+	ownerdrawFlag UI_SHOW_NOTLOCALSERVERS
       	text "Refresh List"
       	textscale .25
 	type 1
@@ -723,6 +726,7 @@ itemDef {
 itemDef {
       	name viewEmpty
 	type ITEM_TYPE_YESNO
+	ownerdrawFlag UI_SHOW_NOTLOCALSERVERS
       	text "View Empty:"
 
 	cvar "ui_browserShowEmpty"
@@ -741,6 +745,7 @@ itemDef {
 itemDef {
       	name viewEmpty
 	type 11
+	ownerdrawFlag UI_SHOW_NOTLOCALSERVERS
       	text "View Full:"
 	cvar "ui_browserShowFull"
       	textscale .25

@@ -329,6 +329,8 @@ typedef struct {
 
 	int			numlocalservers;
 	serverInfo_t	localServers[MAX_OTHER_SERVERS];
+	int			localServerSeen[MAX_OTHER_SERVERS];	// Sys_Milliseconds() of the last answer
+	int			localScanTime;						// Sys_Milliseconds() of the last scan
 
 	int			numglobalservers;
 	serverInfo_t  globalServers[MAX_GLOBAL_SERVERS];
