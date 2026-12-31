@@ -83,7 +83,14 @@ Changes from the official Smokin' Guns 1.1 (2012)
 **Bots**
 
 * Bots can play Bank Robbery: robbers blow open safes, carry the gold out and
-  escape; defenders guard.  A learned policy drives the defender bots.
+  escape; defenders guard.  They go another way each round.
+* The Auto skill keeps the game close: bots get better when the players win and
+  worse when they lose.
+* Bots no longer see behind them, shoot through walls at sounds or hit nearly
+  everything far away.
+* With `g_recordGames 1` in the console, the host keeps a record of each game in
+  `records/`, with everyone's movements and shots but no names or chat.
+  `scripts/record-stats.py` summarizes them.
 * Rebuilt bot maps for the Bank Robbery maps.  Maps where robber bots still
   don't work are marked "(bots broken)" in Create Server.
 * Many fixes for bots getting stuck, looping, or opening doors and trapdoors

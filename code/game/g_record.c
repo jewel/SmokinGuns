@@ -22,6 +22,8 @@ Each line starts with what it is and the level time in milliseconds:
                                                   this far off its view
   R time round robbers                            a round started
   E time result                                   and how it ended
+  A time skill                                    bots with automatic skill
+                                                  got another one
 
 scripts/record-stats.py summarizes them.
 
@@ -130,12 +132,9 @@ void G_RunRecord( void ) {
 		int				team = G_RecordPlaying( i ) ? level.clients[i].sess.sessionTeam : -1;
 
 		if ( team != record.team[i] ) {
-			char userinfo[MAX_INFO_STRING];
-
 			record.team[i] = team;
-			trap_GetUserinfo( i, userinfo, sizeof( userinfo ) );
-			G_Record( "C %i %i %i %i %s", level.time, i, team, ( ent->r.svFlags & SVF_BOT ) != 0,
-				( ent->r.svFlags & SVF_BOT ) ? Info_ValueForKey( userinfo, "skill" ) : "0" );
+			G_Record( "C %i %i %i %i %.2f", level.time, i, team, ( ent->r.svFlags & SVF_BOT ) != 0,
+				( ent->r.svFlags & SVF_BOT ) ? BotGetSkill( i ) : 0 );
 		}
 		if ( team < 0 || ps->stats[STAT_HEALTH] <= 0 || ps->pm_type != PM_NORMAL ) {
 			continue;

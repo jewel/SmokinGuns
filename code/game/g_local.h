@@ -1044,6 +1044,11 @@ void G_ShutdownRecord( void );
 void G_RunRecord( void );
 void QDECL G_Record( const char *fmt, ... ) __attribute__ ((format (printf, 1, 2)));
 void G_RecordShot( gentity_t *ent, int weapon );
+void G_InitAutoSkill( void );
+void G_AutoSkillRound( int winner );
+void G_AutoSkillKill( gentity_t *victim, gentity_t *killer );
+void BotSetSkill( int client, float skill );
+float BotGetSkill( int client );
 float G_AngleOffView( const vec3_t eye, const vec3_t viewangles, const vec3_t spot );
 void BotTestAAS(vec3_t origin);
 

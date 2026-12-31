@@ -57,7 +57,8 @@ static const char *skillLevels[] = {
 	"Easy",
 	"Medium",
 	"Hard",
-	"Very Hard"
+	"Very Hard",
+	"Auto"		// bots adapt to the players, see g_bot.c
 #endif
 };
 

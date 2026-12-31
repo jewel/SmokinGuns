@@ -606,6 +606,137 @@ void G_RemoveQueuedBotBegin( int clientNum ) {
 
 /*
 ===============
+Automatic skill
+
+Bots added with skill 6 play as well as it takes to keep the game close:
+g_autoSkill goes up when the people they play against win and down when
+they lose, and is kept for the next game. People should win a little more
+often than not, less so when robbing the bank as that is harder.
+===============
+*/
+#define AUTO_SKILL			6
+#define AUTO_ROUND_STEP		0.5f	// most a Bank Robbery round changes it
+#define AUTO_KILL_STEP		0.12f	// most a kill does in other games
+#define AUTO_WIN_ROBBING	0.45f	// the share of rounds people should win
+#define AUTO_WIN_DEFENDING	0.6f
+#define AUTO_WIN_KILLS		0.6f	// and of the kills
+
+static vmCvar_t	g_autoSkill;
+
+void G_InitAutoSkill( void ) {
+	trap_Cvar_Register( &g_autoSkill, "g_autoSkill", "2", CVAR_ARCHIVE );
+}
+
+static float G_AutoSkill( void ) {
+	trap_Cvar_Update( &g_autoSkill );
+	return Com_Clamp( 1, 5, g_autoSkill.value );
+}
+
+static qboolean G_IsAutoBot( int client ) {
+	char userinfo[MAX_INFO_STRING];
+
+	if ( !( g_entities[client].r.svFlags & SVF_BOT ) ) {
+		return qfalse;
+	}
+	trap_GetUserinfo( client, userinfo, sizeof( userinfo ) );
+	return atof( Info_ValueForKey( userinfo, "skill" ) ) >= AUTO_SKILL;
+}
+
+// the health bots of lower skills start with, without steps between skills
+static void G_SetAutoHandicap( char *userinfo, float skill ) {
+	Info_SetValueForKey( userinfo, "handicap", va( "%i", (int)Com_Clamp( 50, 100, 50 + ( skill - 1 ) * 20 ) ) );
+}
+
+static void G_ChangeAutoSkill( float change ) {
+	float	old = G_AutoSkill(), skill = Com_Clamp( 1, 5, old + change );
+	char	userinfo[MAX_INFO_STRING];
+	int		i;
+
+	if ( skill == old ) {
+		return;
+	}
+	trap_Cvar_Set( "g_autoSkill", va( "%.3f", skill ) );
+	G_Record( "A %i %.3f", level.time, skill );
+	for ( i = 0; i < level.maxclients; i++ ) {
+		if ( level.clients[i].pers.connected != CON_CONNECTED || !G_IsAutoBot( i ) ) {
+			continue;
+		}
+		BotSetSkill( i, skill );
+		// health changes when it next spawns
+		trap_GetUserinfo( i, userinfo, sizeof( userinfo ) );
+		G_SetAutoHandicap( userinfo, skill );
+		trap_SetUserinfo( i, userinfo );
+	}
+}
+
+/*
+The players the bots should be a match for: the people, or without any the
+bots with a skill of their own, which is good for trying this out
+*/
+static qboolean G_IsChallenger( int client ) {
+	int i;
+
+	if ( !( g_entities[client].r.svFlags & SVF_BOT ) ) {
+		return qtrue;
+	}
+	for ( i = 0; i < level.maxclients; i++ ) {
+		if ( level.clients[i].pers.connected == CON_CONNECTED && level.clients[i].sess.sessionTeam != TEAM_SPECTATOR &&
+			!( g_entities[i].r.svFlags & SVF_BOT ) ) {
+			return qfalse;
+		}
+	}
+	return !G_IsAutoBot( client );
+}
+
+// a Bank Robbery round was won by a team, 0 for neither
+void G_AutoSkillRound( int winner ) {
+	int		i, side = 0;
+	float	expected;
+
+	if ( !winner ) {
+		return;
+	}
+	for ( i = 0; i < level.maxclients; i++ ) {
+		int team = level.clients[i].sess.sessionTeam;
+
+		if ( level.clients[i].pers.connected != CON_CONNECTED ) {
+			continue;
+		}
+		// the dead look on as spectators of their team
+		if ( team == TEAM_RED_SPECTATOR ) {
+			team = TEAM_RED;
+		} else if ( team == TEAM_BLUE_SPECTATOR ) {
+			team = TEAM_BLUE;
+		}
+		if ( ( team != TEAM_RED && team != TEAM_BLUE ) || !G_IsChallenger( i ) ) {
+			continue;
+		}
+		if ( side && side != team ) {
+			return;		// people on both sides: it says nothing about the bots
+		}
+		side = team;
+	}
+	if ( !side ) {
+		return;
+	}
+	expected = side == g_robteam ? AUTO_WIN_ROBBING : AUTO_WIN_DEFENDING;
+	G_ChangeAutoSkill( AUTO_ROUND_STEP * ( ( winner == side ) - expected ) );
+}
+
+void G_AutoSkillKill( gentity_t *victim, gentity_t *killer ) {
+	if ( g_gametype.integer == GT_BR || !killer || !killer->client || killer == victim || OnSameTeam( victim, killer ) ) {
+		return;
+	}
+	if ( G_IsChallenger( killer->s.number ) && G_IsAutoBot( victim->s.number ) ) {
+		G_ChangeAutoSkill( AUTO_KILL_STEP * ( 1 - AUTO_WIN_KILLS ) );
+	} else if ( G_IsChallenger( victim->s.number ) && G_IsAutoBot( killer->s.number ) ) {
+		G_ChangeAutoSkill( -AUTO_KILL_STEP * AUTO_WIN_KILLS );
+	}
+}
+
+
+/*
+===============
 G_BotConnect
 ===============
 */
@@ -617,6 +748,9 @@ qboolean G_BotConnect( int clientNum, qboolean restart ) {
 
 	Q_strncpyz( settings.characterfile, Info_ValueForKey( userinfo, "characterfile" ), sizeof(settings.characterfile) );
 	settings.skill = atof( Info_ValueForKey( userinfo, "skill" ) );
+	if ( settings.skill >= AUTO_SKILL ) {
+		settings.skill = G_AutoSkill();
+	}
 	Q_strncpyz( settings.team, Info_ValueForKey( userinfo, "team" ), sizeof(settings.team) );
 
 	if (!BotAISetupClient( clientNum, &settings, restart )) {
@@ -683,6 +817,9 @@ static void G_AddBot( const char *name, float skill, const char *team, int delay
 	}
 	else if ( skill >= 3 && skill < 4 ) {
 		Info_SetValueForKey( userinfo, "handicap", "90" );
+	}
+	else if ( skill >= AUTO_SKILL ) {
+		G_SetAutoHandicap( userinfo, G_AutoSkill() );
 	}
 
 	key = "model";
@@ -808,7 +945,7 @@ void Svcmd_AddBot_f( void ) {
 	// name
 	trap_Argv( 1, name, sizeof( name ) );
 	if ( !name[0] ) {
-		trap_Print( "Usage: Addbot <botname> [skill 1-5] [team] [msec delay] [altname]\n" );
+		trap_Print( "Usage: Addbot <botname> [skill 1-5, 6 for automatic] [team] [msec delay] [altname]\n" );
 		return;
 	}
 
@@ -904,7 +1041,7 @@ static void G_SpawnBots( char *botList, int baseDelay ) {
 		trap_Cvar_Set( "g_spSkill", "1" );
 		skill = 1;
 	}
-	else if ( skill > 5 ) {
+	else if ( skill > AUTO_SKILL ) {
 		trap_Cvar_Set( "g_spSkill", "5" );
 		skill = 5;
 	}

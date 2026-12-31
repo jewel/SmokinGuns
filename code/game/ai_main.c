@@ -1444,6 +1444,30 @@ int BotAISetupClient(int client, struct bot_settings_s *settings, qboolean resta
 
 /*
 ==============
+BotSetSkill
+
+Makes a bot better or worse while it plays
+==============
+*/
+void BotSetSkill(int client, float skill) {
+	bot_state_t *bs = botstates[client];
+	int character;
+
+	if (!bs || !bs->inuse)
+		return;
+	bs->settings.skill = skill;
+	// each skill level loaded stays in memory, so only have a few
+	character = trap_BotLoadCharacter(bs->settings.characterfile, (int)(skill * 2 + 0.5f) * 0.5f);
+	if (character)
+		bs->character = character;
+}
+
+float BotGetSkill(int client) {
+	return botstates[client] && botstates[client]->inuse ? botstates[client]->settings.skill : 0;
+}
+
+/*
+==============
 BotAIShutdownClient
 ==============
 */

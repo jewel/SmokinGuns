@@ -709,6 +709,7 @@ void player_die( gentity_t *self, gentity_t *inflictor, gentity_t *attacker, int
 		self->client->pers.netname, obit );
 
 	G_Record( "K %i %i %i %i", level.time, killer, (int)self->s.number, meansOfDeath );
+	G_AutoSkillKill( self, attacker );
 
 	// broadcast the death event to everyone
 	ent = G_TempEntity( self->r.currentOrigin, EV_OBITUARY );

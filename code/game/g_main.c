@@ -751,6 +751,7 @@ void G_InitGame( int levelTime, int randomSeed, int restart ) {
 
 	G_RegisterCvars();
 	G_InitRecord();
+	G_InitAutoSkill();
 
 	G_ProcessIPBans();
 
@@ -2402,9 +2403,10 @@ void Setup_NewRound(void){
 /*
 A Bank Robbery round is over
 */
-static void G_BRResult( const char *result ) {
+static void G_BRResult( const char *result, int winner ) {
 	G_LogPrintf( "BR: result %s\n", result );
 	G_Record( "E %i %s", level.time, result );
+	G_AutoSkillRound( winner );
 }
 
 static void BankRobbed( void ){
@@ -2414,7 +2416,7 @@ static void BankRobbed( void ){
 	if(level.nextroundstart <= level.time) // only add score if round hasn't been already set up
 		AddScoreRTPTeam(g_robteam, 1);
 
-	G_BRResult( "robbed" );
+	G_BRResult( "robbed", g_robteam );
 	if(g_robteam == TEAM_BLUE){
 		trap_SendServerCommand( -1, va( "cp \"%s robbed the bank.\"",g_blueteam.string ) );
 		G_LogPrintf( "ROUND: Won: %s\n", g_blueteam.string);
@@ -2629,11 +2631,11 @@ void CheckRound(void){
 
 				if (g_gametype.integer == GT_BR) {
 					if (winner == g_robteam)
-						G_BRResult( "defenders_dead" );
+						G_BRResult( "defenders_dead", winner );
 					else if (TeamCount( -1, loser ))
-						G_BRResult( "timeout" );
+						G_BRResult( "timeout", winner );
 					else
-						G_BRResult( "robbers_dead" );
+						G_BRResult( "robbers_dead", winner );
 				}
 
 				AddScoreRTPTeam(winner , 1);
@@ -2723,7 +2725,7 @@ void CheckRound(void){
 
 				G_LogPrintf( "ROUND: Tied.\n" );
 				if (g_gametype.integer == GT_BR)
-					G_BRResult( "tied" );
+					G_BRResult( "tied", 0 );
 			}
 			// buffer time until the next round starts
 			if (!g_round || winner == g_robteam)
