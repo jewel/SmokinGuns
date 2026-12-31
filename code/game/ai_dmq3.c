@@ -5999,6 +5999,56 @@ void BotRandomMove(bot_state_t *bs, bot_moveresult_t *moveresult) {
 }
 
 /*
+Where the bot stands isn't on the bot map, like at some spawn points: walk
+straight to the nearest part of the map that nothing is in the way to
+*/
+static qboolean BotReturnToMap(bot_state_t *bs, bot_moveresult_t *moveresult) {
+	static const float reach[] = { 48, 128, 320 };
+	int areas[128], numAreas, i, j, k;
+	float best = 1e9f;
+	vec3_t mins, maxs, bestDir;
+
+	for (k = 0; k < ARRAY_LEN(reach) && best > 1e8f; k++) {
+		VectorSet(mins, bs->origin[0] - reach[k], bs->origin[1] - reach[k], bs->origin[2] - 40);
+		VectorSet(maxs, bs->origin[0] + reach[k], bs->origin[1] + reach[k], bs->origin[2] + 40);
+		numAreas = trap_AAS_BBoxAreas(mins, maxs, areas, ARRAY_LEN(areas));
+		for (i = 0; i < numAreas; i++) {
+			aas_areainfo_t info;
+			vec3_t spot, dir;
+			trace_t tr;
+			float dist;
+
+			if (!trap_AAS_AreaReachability(areas[i]))
+				continue;
+			trap_AAS_AreaInfo(areas[i], &info);
+			for (j = 0; j < 2; j++) {
+				// a bit inside, where the area is big enough
+				float in = MIN(12, (info.maxs[j] - info.mins[j]) / 2);
+				spot[j] = Com_Clamp(info.mins[j] + in, info.maxs[j] - in, bs->origin[j]);
+			}
+			spot[2] = bs->origin[2];
+			VectorSubtract(spot, bs->origin, dir);
+			dist = VectorNormalize(dir);
+			if (dist < 1 || dist >= best)
+				continue;
+			trap_Trace(&tr, bs->origin, g_entities[bs->client].r.mins, g_entities[bs->client].r.maxs, spot,
+				bs->entitynum, CONTENTS_SOLID | CONTENTS_PLAYERCLIP);
+			if (tr.fraction < 1)
+				continue;
+			best = dist;
+			VectorCopy(dir, bestDir);
+		}
+	}
+	if (best > 1e8f)
+		return qfalse;
+	trap_EA_Move(bs->client, bestDir, 400);
+	vectoangles(bestDir, bs->ideal_viewangles);
+	VectorCopy(bestDir, moveresult->movedir);
+	moveresult->failure = qfalse;
+	return qtrue;
+}
+
+/*
 ==================
 BotAIBlocked
 
@@ -6074,14 +6124,8 @@ void BotAIBlocked(bot_state_t *bs, bot_moveresult_t *moveresult, int activate) {
 		}
 	}
 
-	// if stuck in a solid area
-//	if ( moveresult->type == RESULTTYPE_INSOLIDAREA ) {
-//		// move in a random direction in the hope to get out
-//		BotRandomMove(bs, moveresult);
-//		//
-//		return;
-//	}
-
+	if (moveresult->type == RESULTTYPE_INSOLIDAREA && BotReturnToMap(bs, moveresult))
+		return;
 	// nothing below can use an entity number that isn't one
 	if (moveresult->blockentity < 0 || moveresult->blockentity >= MAX_GENTITIES)
 		return;
@@ -6089,7 +6133,7 @@ void BotAIBlocked(bot_state_t *bs, bot_moveresult_t *moveresult, int activate) {
 	BotEntityInfo(moveresult->blockentity, &entinfo);
 	// another player in the way: step aside, both bots to their own right
 	// so two bots meeting head-on pass each other
-	if (moveresult->blocked && moveresult->blockentity >= 0 &&
+	if (moveresult->blocked && moveresult->type != RESULTTYPE_INSOLIDAREA && moveresult->blockentity >= 0 &&
 		moveresult->blockentity < MAX_CLIENTS && g_entities[moveresult->blockentity].inuse) {
 		VectorCopy(moveresult->movedir, hordir);
 		hordir[2] = 0;

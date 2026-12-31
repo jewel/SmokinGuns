@@ -3029,6 +3029,7 @@ void BotMoveToGoal(bot_moveresult_t *result, int movestate, bot_goal_t *goal, in
 	result->blockentity = 0;
 	result->traveltype = 0;
 	result->flags = 0;
+	VectorClear(result->movedir);
 
 	//
 	ms = BotMoveStateFromHandle(movestate);
