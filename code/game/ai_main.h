@@ -280,6 +280,8 @@ typedef struct bot_state_s
 	float heard_until;
 	vec3_t heard_position;
 	// Bank Robbery objectives (ai_br.c)
+	float aim_off[2];					// how far off the aim is now, pitch and yaw in degrees
+	float aim_offTime;					// when it drifts somewhere else
 	int br_state;
 	int br_door;
 	float br_stateTime;

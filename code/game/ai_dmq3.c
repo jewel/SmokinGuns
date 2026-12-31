@@ -133,6 +133,11 @@ int		ai_nodecount;
 
 #define MAX_ALTROUTEGOALS		32
 
+#define BOT_SIGHT_FOV	110			// degrees across that a bot notices people in
+#define BOT_AIM_ERROR_EASY	3.5f	// degrees off target, at skill 1
+#define BOT_AIM_ERROR_HARD	0.5f	// and at skill 5
+#define BOT_HEAR_SHOT	1800.0f		// how far off it hears a shot
+
 int altroutegoals_setup;
 aas_altroutegoal_t red_altroutegoals[MAX_ALTROUTEGOALS];
 int red_numaltroutegoals;
@@ -3485,55 +3490,10 @@ int BotSameTeam(bot_state_t *bs, int entnum) {
 InFieldOfVision
 ==================
 */
-#ifndef SMOKINGUNS
 qboolean InFieldOfVision(vec3_t viewangles, float fov, vec3_t angles)
-#else
-qboolean InFieldOfVision(vec3_t viewangles, float fov, vec3_t angles, int client)
-#endif
 {
 	int i;
 	float diff, angle;
-#ifdef SMOKINGUNS
-	int event = g_entities[client].s.event & ~EV_EVENT_BITS;
-
-	switch(event){
-	case EV_FOOTSTEP:
-	case EV_FOOTSTEP_METAL:
-	case EV_FOOTSTEP_CLOTH:
-	case EV_FOOTSTEP_GRASS:
-	case EV_FOOTSTEP_SNOW:
-	case EV_FOOTSTEP_SAND:
-	case EV_FOOTSPLASH:
-	case EV_FOOTWADE:
-	case EV_SWIM:
-	case EV_FALL_SHORT:
-	case EV_FALL_MEDIUM:
-	case EV_FALL_FAR:
-	case EV_STEP_4:
-	case EV_STEP_8:
-	case EV_STEP_12:
-	case EV_STEP_16:
-	case EV_JUMP_PAD:
-	case EV_JUMP:
-	case EV_TAUNT:
-	case EV_WATER_TOUCH:
-	case EV_WATER_LEAVE:
-	case EV_WATER_UNDER:
-	case EV_WATER_CLEAR:
-	case EV_ITEM_PICKUP:
-//	case EV_GLOBAL_ITEM_PICKUP:
-	case EV_NOAMMO:
-	case EV_NOAMMO_CLIP:
-	case EV_CHANGE_WEAPON:
-	case EV_FIRE_WEAPON:
-	case EV_FIRE_WEAPON_DELAY:
-	case EV_FIRE_WEAPON2:
-	case EV_ALT_FIRE_WEAPON:
-	case EV_BUILD_TURRET:
-		return qtrue;
-		break;
-	}
-#endif
 
 	for (i = 0; i < 2; i++) {
 		angle = AngleMod(viewangles[i]);
@@ -3546,18 +3506,10 @@ qboolean InFieldOfVision(vec3_t viewangles, float fov, vec3_t angles, int client
 			if (diff < -180.0) diff += 360.0;
 		}
 		if (diff > 0) {
-#ifndef SMOKINGUNS
 			if (diff > fov * 0.5) return qfalse;
-#else
-			if (diff > fov * 1.1f) return qfalse;
-#endif
 		}
 		else {
-#ifndef SMOKINGUNS
 			if (diff < -fov * 0.5) return qfalse;
-#else
-			if (diff < -fov * 1.1f) return qfalse;
-#endif
 		}
 	}
 	return qtrue;
@@ -3613,11 +3565,7 @@ float BotEntityVisible(int viewer, vec3_t eye, vec3_t viewangles, float fov, int
 	//check if entity is within field of vision
 	VectorSubtract(middle, eye, dir);
 	vectoangles(dir, entangles);
-#ifndef SMOKINGUNS
 	if (!InFieldOfVision(viewangles, fov, entangles)) return 0;
-#else
-	if (!InFieldOfVision(viewangles, fov, entangles, ent)) return 0;
-#endif
 	//
 	pc = trap_AAS_PointContents(eye);
 	infog = (pc & CONTENTS_FOG);
@@ -3752,6 +3700,22 @@ float BotEntityVisible(int viewer, vec3_t eye, vec3_t viewangles, float fov, int
 		else if (i == 1) middle[2] += entinfo.maxs[2] - entinfo.mins[2];
 	}
 	return bestvis;
+}
+
+/*
+What a skill level is worth: from easy at skill 1 to hard at skill 5
+*/
+static float BotSkillScale(bot_state_t *bs, float easy, float hard) {
+	return easy + (hard - easy) * (Com_Clamp(1, 5, bs->settings.skill) - 1) / 4;
+}
+
+/*
+Seconds from noticing an enemy to shooting at it; someone far away takes
+longer to make out. (The characters' own reaction times all come out as one
+second, whatever the skill.)
+*/
+static float BotReactionTime(bot_state_t *bs, float dist) {
+	return BotSkillScale(bs, 1.3f, 0.5f) * (1 + dist / 2000);
 }
 
 /*
@@ -3890,11 +3854,13 @@ int BotFindEnemy(bot_state_t *bs, int curenemy) {
 			squaredist > Square(400.0f))
 			continue;
 #endif
-		//if the bot's health decreased or the enemy is shooting
-		if (curenemy < 0 && (healthdecrease || EntityIsShooting(&entinfo)))
+		// a hit or a shot close enough to hear makes the bot look round;
+		// otherwise it only sees what is in front of it
+		if (curenemy < 0 && (healthdecrease ||
+			(EntityIsShooting(&entinfo) && squaredist < Square(BOT_HEAR_SHOT))))
 			f = 360;
 		else
-			f = 90 + 90 - (90 - (squaredist > Square(810) ? Square(810) : squaredist) / (810 * 9));
+			f = BOT_SIGHT_FOV;
 		//check if the enemy is visible
 		vis = BotEntityVisible(bs->entitynum, bs->eye, bs->viewangles, f, i);
 		if (vis <= 0) continue;
@@ -3905,7 +3871,7 @@ int BotFindEnemy(bot_state_t *bs, int curenemy) {
 			VectorSubtract(bs->origin, entinfo.origin, dir);
 			vectoangles(dir, angles);
 			//if the bot isn't in the fov of the enemy
-			if (!InFieldOfVision(entinfo.angles, 90, angles, bs->client)) {
+			if (!InFieldOfVision(entinfo.angles, 90, angles)) {
 				//update some stuff for this enemy
 				BotUpdateBattleInventory(bs, i);
 				//if the bot doesn't really want to fight
@@ -3971,7 +3937,7 @@ int BotFindEnemy(bot_state_t *bs, int curenemy) {
 		!BotSameTeam(bs, bs->heard_target)) {
 		bs->enemy = bs->heard_target;
 		BotRecordNotice(bs, bs->enemy, qtrue);
-		bs->enemysight_time = FloatTime() - 2.0f;
+		bs->enemysight_time = FloatTime();
 		bs->enemyvisible_time = FloatTime();
 		AIEnter_Battle_Chase(bs, "heard enemy: investigate sound");
 		return qtrue;
@@ -4201,7 +4167,7 @@ void BotAimAtEnemy(bot_state_t *bs) {
 	int i;
 	float enemyvisible;
 #endif
-	float dist, f, aim_skill, aim_accuracy, speed, reactiontime, angle;
+	float dist, aim_skill, aim_accuracy, aim_error = 1, speed, reactiontime, angle;
 	vec3_t dir, bestorigin, end, start, groundtarget, cmdmove, enemyvelocity, forward;
 	vec3_t mins = {-4,-4,-4}, maxs = {4, 4, 4};
 	weaponinfo_t wi;
@@ -4239,7 +4205,9 @@ void BotAimAtEnemy(bot_state_t *bs) {
 	//BotAI_Print(PRT_MESSAGE, "client %d: aiming at client %d\n", bs->entitynum, bs->enemy);
 	//
 #ifdef SMOKINGUNS
-	if (bs->heard_target == bs->enemy && bs->heard_until > FloatTime()) {
+	// look where the sound came from, unless the enemy is there to be seen
+	if (bs->heard_target == bs->enemy && bs->heard_until > FloatTime() &&
+		!BotEntityVisible(bs->entitynum, bs->eye, bs->viewangles, 360, bs->enemy)) {
 		VectorSubtract(bs->heard_position, bs->eye, dir);
 		vectoangles(dir, bs->ideal_viewangles);
 		VectorCopy(bs->heard_position, bs->aimtarget);
@@ -4297,7 +4265,7 @@ void BotAimAtEnemy(bot_state_t *bs) {
 	BotEntityInfo(bs->enemy, &entinfo);
 	//if the enemy is invisible then shoot crappy most of the time
 	if (EntityIsInvisible(&entinfo)) {
-		if (random() > 0.1) aim_accuracy *= 0.4f;
+		aim_error *= 2.5f;
 	}
 	//
 	VectorSubtract(entinfo.origin, entinfo.lastvisorigin, enemyvelocity);
@@ -4317,7 +4285,7 @@ void BotAimAtEnemy(bot_state_t *bs) {
 			//if the enemy changed direction
 			if (DotProduct(bs->enemyvelocity, enemyvelocity) < 0) {
 				//aim accuracy should be worse now
-				aim_accuracy *= 0.7f;
+				aim_error *= 1.4f;
 			}
 		}
 	}
@@ -4429,9 +4397,6 @@ void BotAimAtEnemy(bot_state_t *bs) {
 				}
 			}
 		}
-		bestorigin[0] += 20 * crandom() * (1 - aim_accuracy);
-		bestorigin[1] += 20 * crandom() * (1 - aim_accuracy);
-		bestorigin[2] += 10 * crandom() * (1 - aim_accuracy);
 	}
 	else {
 		//
@@ -4464,7 +4429,7 @@ void BotAimAtEnemy(bot_state_t *bs) {
 						bestorigin[2] -= 20;
 					}
 				}
-				aim_accuracy = 1;
+				aim_error = 0;
 			}
 		}
 	}
@@ -4482,36 +4447,23 @@ void BotAimAtEnemy(bot_state_t *bs) {
 	}
 	//get aim direction
 	VectorSubtract(bestorigin, bs->eye, dir);
-	//
-#ifndef SMOKINGUNS
-	if (wi.number == WP_MACHINEGUN ||
-		wi.number == WP_SHOTGUN ||
-		wi.number == WP_LIGHTNING ||
-		wi.number == WP_RAILGUN) {
-#else
-	if (wi.number == WP_SHARPS ||
-		wi.number == WP_WINCHESTER66 ||
-		wi.number == WP_LIGHTNING ||
-		wi.number == WP_PEACEMAKER) {
-#endif
-		//distance towards the enemy
-		dist = VectorLength(dir);
-		if (dist > 150) dist = 150;
-		f = 0.6 + dist / 150 * 0.4;
-		aim_accuracy *= f;
-	}
-	//add some random stuff to the aim direction depending on the aim accuracy
-	if (aim_accuracy < 0.8) {
-		VectorNormalize(dir);
-		for (i = 0; i < 3; i++) dir[i] += 0.3 * crandom() * (1 - aim_accuracy);
-	}
-	//set the ideal view angles
 	vectoangles(dir, bs->ideal_viewangles);
-	//take the weapon spread into account for lower skilled bots
-	bs->ideal_viewangles[PITCH] += 6 * wi.vspread * crandom() * (1 - aim_accuracy);
-	bs->ideal_viewangles[PITCH] = AngleMod(bs->ideal_viewangles[PITCH]);
-	bs->ideal_viewangles[YAW] += 6 * wi.hspread * crandom() * (1 - aim_accuracy);
-	bs->ideal_viewangles[YAW] = AngleMod(bs->ideal_viewangles[YAW]);
+	// Nobody holds dead on target: the aim wanders around it, a new way
+	// every so often, closing in the longer the bot has been at it. The
+	// error is an angle, and grows for targets that look small.
+	if (bs->aim_offTime < FloatTime() || bs->aim_offTime > FloatTime() + 1) {
+		float since = Com_Clamp(0, 2, FloatTime() - bs->enemysight_time - BotReactionTime(bs, 0));
+
+		aim_error *= BotSkillScale(bs, BOT_AIM_ERROR_EASY, BOT_AIM_ERROR_HARD) *
+			(1.5f - 0.4f * since) * (0.4f + MIN(VectorLength(dir), 3000) / 700);
+		bs->aim_offTime = FloatTime() + 0.25f + 0.35f * random();
+		// the sum of a few randoms: mostly small, now and then well off
+		for (i = 0; i < 2; i++)
+			bs->aim_off[i] = aim_error * (crandom() + crandom() + crandom());
+		bs->aim_off[0] *= 0.6f;		// people are taller than wide
+	}
+	bs->ideal_viewangles[PITCH] = AngleMod(bs->ideal_viewangles[PITCH] + bs->aim_off[0]);
+	bs->ideal_viewangles[YAW] = AngleMod(bs->ideal_viewangles[YAW] + bs->aim_off[1]);
 	//if the bots should be really challenging
 	if (bot_challenge.integer) {
 		//if the bot is really accurate and has the enemy in view for some time
@@ -4925,7 +4877,7 @@ void BotCheckAttack(bot_state_t *bs) {
 	}
 #endif
 	//
-	reactiontime = trap_Characteristic_BFloat(bs->character, CHARACTERISTIC_REACTIONTIME, 0, 1);
+	reactiontime = BotReactionTime(bs, Distance(entinfo.origin, bs->eye));
 	if (bs->enemysight_time > FloatTime() - reactiontime) return;
 	if (bs->teleport_time > FloatTime() - reactiontime) return;
 	//if changing weapons
@@ -4962,11 +4914,7 @@ void BotCheckAttack(bot_state_t *bs) {
 		fov = 50;
 	//
 	vectoangles(dir, angles);
-#ifndef SMOKINGUNS
-	if (!InFieldOfVision(bs->viewangles, fov, angles))
-#else
-	if (!heardTarget && !InFieldOfVision(bs->viewangles, fov, angles, attackentity))
-#endif
+	if (!heardTarget && !InFieldOfVision(bs->viewangles, fov, angles))
 		return;
 	BotAI_Trace(&bsptrace, bs->eye, NULL, NULL, bs->aimtarget, bs->client, CONTENTS_SOLID|CONTENTS_PLAYERCLIP);
 	if (!heardTarget && bsptrace.fraction < 1 && bsptrace.ent != attackentity)
@@ -6526,7 +6474,7 @@ void BotCheckEvents(bot_state_t *bs, entityState_t *state) {
 			case EV_FIRE_WEAPON_DELAY:
 			case EV_FIRE_WEAPON2:
 			case EV_ALT_FIRE_WEAPON:
-				hearRange = 1800.0f;
+				hearRange = BOT_HEAR_SHOT;
 				break;
 			case EV_FALL_MEDIUM:
 			case EV_FALL_FAR:

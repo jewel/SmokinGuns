@@ -1910,7 +1910,7 @@ int BotAISetup( int restart ) {
 	trap_Cvar_Register(&bot_gatling_debug, "bot_gatling_debug", "0", 0);
 	trap_Cvar_Register(&bot_sniper_tactics, "bot_sniper_tactics", "1", 0);
 	trap_Cvar_Register(&bot_hearing, "bot_hearing", "1", 0);
-	trap_Cvar_Register(&bot_hearing_wallfire, "bot_hearing_wallfire", "1", 0);
+	trap_Cvar_Register(&bot_hearing_wallfire, "bot_hearing_wallfire", "0", 0);
 	trap_Cvar_Register(&bot_br_buy_dynamite, "bot_br_buy_dynamite", "1", 0);
 	trap_Cvar_Register(&bot_br_teamplan, "bot_br_teamplan", "3", 0);
 	BotBR_RegisterCvars();

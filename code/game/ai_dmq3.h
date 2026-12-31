@@ -117,10 +117,8 @@ int BotEnemyFlagCarrierVisible(bot_state_t *bs);
 //get the number of visible teammates and enemies
 void BotVisibleTeamMatesAndEnemies(bot_state_t *bs, int *teammates, int *enemies, float range);
 //returns true if within the field of vision for the given angles
-#ifndef SMOKINGUNS
 qboolean InFieldOfVision(vec3_t viewangles, float fov, vec3_t angles);
-#else
-qboolean InFieldOfVision(vec3_t viewangles, float fov, vec3_t angles, int client);
+#ifdef SMOKINGUNS
 qboolean BotIsARealEnemy(int client, int other);
 #endif
 //returns true and sets the .enemy field when an enemy is found

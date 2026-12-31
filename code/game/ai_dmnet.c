@@ -2749,7 +2749,7 @@ int AINode_Seek_ActivateEntity(bot_state_t *bs) {
 					trap_EA_Attack(bs->client);
 				}
 #else
-				if (InFieldOfVision(bs->viewangles, 20, ideal_viewangles, bs->client)) {
+				if (InFieldOfVision(bs->viewangles, 44, ideal_viewangles)) {
 					bs->flags |= BFL_ATTACK;
 
 					if(bs->activatestack->weapon == WP_DYNAMITE ||
