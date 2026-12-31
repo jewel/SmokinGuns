@@ -28,6 +28,7 @@ Released under the GNU General Public License, version 2 or later.
 #include "ai_br.h"
 
 vmCvar_t bot_br_objectives;
+vmCvar_t bot_br_detours;
 vmCvar_t bot_br_debug;
 vmCvar_t bot_br_policy;
 vmCvar_t bot_br_explore;
@@ -510,6 +511,10 @@ static brEscape_t *BotBR_NearestEscape(bot_state_t *bs) {
 
 	for (i = 0; i < br.numEscapes; i++) {
 		int t = BotBR_TravelTime(bs, br.escapes[i].point, br.escapes[i].area);
+		// a taste for some of them that changes each round, so that one
+		// that's hardly farther than the nearest gets a turn
+		if (bot_br_detours.integer && t < BR_NO_ROUTE)
+			t += t / 3 * ((bs->br_planSeed / 16 + i * 7) % 5) / 4;
 		if (t < bestTime || !best) {
 			bestTime = t;
 			best = &br.escapes[i];
@@ -2536,6 +2541,117 @@ Goals
 */
 
 /*
+Every round a bot makes up its mind anew: which way round to go, which
+escape to run for and which spot to guard, so the other team can't count on
+it. The team seed is the same for all of a team, for sharing out posts.
+*/
+static int BotBR_TeamSeed(bot_state_t *bs) {
+	return (level.startTime / 50 + g_round * 7919 + (BotBR_IsRobber(bs) ? 0 : 104729)) & 0x7fffffff;
+}
+
+static void BotBR_MakePlan(bot_state_t *bs) {
+	if (bs->br_planRound == g_round + 1)
+		return;
+	bs->br_planRound = g_round + 1;
+	bs->br_planSeed = rand();
+	bs->br_via = qfalse;
+	bs->br_viaWanted = bot_br_detours.integer;
+}
+
+/*
+Some rounds the team stays together, others it splits in two. Each squad
+goes round its own way, or straight there, and sticks together. Whoever
+thinks first finds the way for the rest of the squad. qfalse when this bot
+has to find it.
+*/
+static qboolean BotBR_FollowSquad(bot_state_t *bs) {
+	int seed = BotBR_TeamSeed(bs) / 13, squads = 1 + seed % 2, i;
+
+	bs->br_squad = BotBR_TeamOrdinal(bs, NULL) % squads;
+	if ((seed / 2 + bs->br_squad) % 3 == 0)
+		return qtrue;		// straight there
+	for (i = 0; i < level.maxclients; i++) {
+		bot_state_t *other = botstates[i];
+
+		if (!other || !other->inuse || other == bs || !BotBR_IsRobber(other) ||
+			other->br_planRound != bs->br_planRound || other->br_viaWanted || other->br_squad != bs->br_squad)
+			continue;
+		bs->br_via = other->br_via;
+		VectorCopy(other->br_viaPoint, bs->br_viaPoint);
+		bs->br_viaUntil = other->br_viaUntil;
+		return qtrue;
+	}
+	return qfalse;
+}
+
+/*
+A spot to go by on the way to point, up to half as far again as going
+straight there: some random spots are tried and one of those that lead
+away from the straight line wins
+*/
+#define BR_VIA_TRIES	16
+#define BR_VIA_MAX_EXTRA	1200		// hundredths of a second
+static void BotBR_PickDetour(bot_state_t *bs, vec3_t point, int area) {
+	int i, direct = BotBR_TravelTime(bs, point, area), from = bs->areanum;
+	float bestScore = 0, len;
+	vec3_t line, side, up = { 0, 0, 1 };
+
+	bs->br_viaWanted = qfalse;
+	if (BotBR_FollowSquad(bs))
+		return;
+	VectorSubtract(point, bs->origin, line);
+	line[2] = 0;
+	len = VectorNormalize(line);
+	if (direct >= BR_NO_ROUTE || direct < 400 || len < 800 || !from)
+		return;
+	CrossProduct(line, up, side);
+
+	for (i = 0; i < BR_VIA_TRIES; i++) {
+		float along = (0.2f + 0.6f * random()) * len, off = crandom() * len * 0.6f, score;
+		int there, onward, viaArea;
+		vec3_t p;
+
+		VectorMA(bs->origin, along, line, p);
+		VectorMA(p, off, side, p);
+		p[2] = (random() < 0.5f ? bs->origin[2] : point[2]) + 32;
+		if (trap_PointContents(p, ENTITYNUM_NONE) & (CONTENTS_SOLID | CONTENTS_PLAYERCLIP))
+			continue;
+		viaArea = BotBR_PointArea(p);
+		if (!viaArea || !trap_AAS_AreaReachability(viaArea))
+			continue;
+		there = BotBR_TravelTime(bs, p, viaArea);
+		onward = trap_AAS_AreaTravelTimeToGoalArea(viaArea, p, area, TFL_DEFAULT);
+		if (there >= BR_NO_ROUTE || onward <= 0 || there + onward > direct * 3 / 2 ||
+			there + onward > direct + BR_VIA_MAX_EXTRA || onward > direct)
+			continue;
+		// a spot next to the straight way changes nothing
+		score = fabs(off) * (0.3f + random());
+		if (there + onward > direct * 21 / 20 && score > bestScore) {
+			bestScore = score;
+			bs->br_via = qtrue;
+			VectorCopy(p, bs->br_viaPoint);
+			bs->br_viaUntil = FloatTime() + there * 0.01f * 1.6f + 3;
+		}
+	}
+	if (bot_br_debug.integer)
+		G_Printf("BRVIA %d %d direct=%d (%.0f %.0f %.0f)\n", bs->client, bs->br_via, direct,
+			bs->br_viaPoint[0], bs->br_viaPoint[1], bs->br_viaPoint[2]);
+}
+
+// on the way to point, go by the detour first; qfalse once that's done
+static qboolean BotBR_Detour(bot_state_t *bs, vec3_t point, bot_goal_t *goal) {
+	if (bs->br_viaWanted)
+		BotBR_PickDetour(bs, point, BotBR_PointArea(point));
+	if (!bs->br_via)
+		return qfalse;
+	if (Distance(bs->origin, bs->br_viaPoint) < 200 || bs->br_viaUntil < FloatTime()) {
+		bs->br_via = qfalse;
+		return qfalse;
+	}
+	return BotBR_SetGoal(goal, bs->br_viaPoint, -1);
+}
+
+/*
 One robber at a time walks up to the door; the rest would only crowd the
 spot and stand in the blast. Bot robbers with dynamite defer to whichever
 of them is nearest.
@@ -2563,6 +2679,8 @@ static qboolean BotBR_RobberGoal(bot_state_t *bs, bot_goal_t *goal) {
 	brVault_t *vault;
 	brEscape_t *esc;
 	vec3_t p, stand;
+
+	BotBR_MakePlan(bs);
 
 	// carrying the gold: run for the nearest escape
 	if (bs->cur_ps.powerups[PW_GOLD]) {
@@ -2608,6 +2726,13 @@ static qboolean BotBR_RobberGoal(bot_state_t *bs, bot_goal_t *goal) {
 	if (door < 0)
 		return qfalse;
 
+	{
+		vec3_t to;
+		VectorCopy(stand, to);
+		if (BotBR_Detour(bs, to, goal))
+			return qtrue;
+	}
+
 	if (BotBR_HasDynamite(&bs->cur_ps) && BotBR_IsBreacher(bs, door, stand)) {
 		BotBR_DoorToBreachFront(bs, vault, stand, bs->br_front);
 		bs->br_frontTime = FloatTime();
@@ -2628,6 +2753,8 @@ static qboolean BotBR_DefenderGoal(bot_state_t *bs, bot_goal_t *goal) {
 	brVault_t *open[BR_MAX_VAULTS];
 	brEscape_t *esc;
 	vec3_t p;
+
+	BotBR_MakePlan(bs);
 
 	if (bs->br_fleeUntil > FloatTime() && BotBR_SetGoal(goal, bs->br_retreat, -1))
 		return qtrue;
@@ -2677,7 +2804,10 @@ static qboolean BotBR_DefenderGoal(bot_state_t *bs, bot_goal_t *goal) {
 			return BotBR_SetGoal(goal, vault->approach, -1);
 	}
 
-	// closed vaults: one guard per vault, the rest watch the escapes
+	// closed vaults: one guard per vault, the rest watch the escapes;
+	// others every round, and not always from the same spot
+	if (bot_br_detours.integer && count > 0)
+		ordinal = (ordinal + BotBR_TeamSeed(bs)) % count;
 	if (ordinal < br.numVaults || !br.numEscapes) {
 		brVault_t *vault = &br.vaults[ordinal % (br.numVaults ? br.numVaults : 1)];
 		vec3_t stand;
@@ -2688,7 +2818,11 @@ static qboolean BotBR_DefenderGoal(bot_state_t *bs, bot_goal_t *goal) {
 		door = BotBR_DoorToBreach(bs, vault, stand);
 		if (door >= 0) {
 			// far enough back to shoot whoever comes to the door
-			BotBR_DoorFront(door, stand, 300, (ordinal % 2 ? 80 : -80), p);
+			if (bot_br_detours.integer)
+				BotBR_DoorFront(door, stand, 220 + bs->br_planSeed % 4 * 90,
+					(bs->br_planSeed / 4 % 5 - 2) * 80, p);
+			else
+				BotBR_DoorFront(door, stand, 300, (ordinal % 2 ? 80 : -80), p);
 			if (BotBR_SetGoal(goal, p, -1))
 				return qtrue;
 			return BotBR_SetGoal(goal, stand, -1);
@@ -2696,7 +2830,10 @@ static qboolean BotBR_DefenderGoal(bot_state_t *bs, bot_goal_t *goal) {
 		return vault->approachArea && BotBR_SetGoal(goal, vault->approach, -1);
 	}
 
-	esc = &br.escapes[(ordinal - br.numVaults) % br.numEscapes];
+	i = ordinal - br.numVaults;
+	if (bot_br_detours.integer)
+		i += BotBR_TeamSeed(bs) / 7 % br.numEscapes;
+	esc = &br.escapes[i % br.numEscapes];
 	return BotBR_SetGoal(goal, esc->point, -1);
 }
 
@@ -2758,6 +2895,7 @@ int BotBR_WantsToChase(bot_state_t *bs) {
 
 void BotBR_RegisterCvars(void) {
 	trap_Cvar_Register(&bot_br_objectives, "bot_br_objectives", "1", 0);
+	trap_Cvar_Register(&bot_br_detours, "bot_br_detours", "1", 0);
 	trap_Cvar_Register(&bot_br_debug, "bot_br_debug", "0", 0);
 	trap_Cvar_Register(&bot_br_hide, "bot_br_hide", "0", 0);
 	trap_Cvar_Register(&bot_br_policy, "bot_br_policy", "3", 0);
@@ -2767,6 +2905,7 @@ void BotBR_RegisterCvars(void) {
 
 void BotBR_UpdateCvars(void) {
 	trap_Cvar_Update(&bot_br_objectives);
+	trap_Cvar_Update(&bot_br_detours);
 	trap_Cvar_Update(&bot_br_debug);
 	trap_Cvar_Update(&bot_br_policy);
 	trap_Cvar_Update(&bot_br_explore);

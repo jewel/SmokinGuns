@@ -311,6 +311,13 @@ typedef struct bot_state_s
 	float br_outTime;					// no new search for a walk out before then
 	int br_outFor;						// 1: br_outPath leads out, 2 + vault: to its gold
 	float br_frontTime;					// when br_front was last set
+	int br_planRound;					// g_round + 1 the plan below is for
+	int br_planSeed;					// picks among equals the same way all round
+	int br_squad;						// goes the same way as the others in it
+	qboolean br_viaWanted;				// still to look for a detour
+	qboolean br_via;					// going by br_viaPoint first
+	vec3_t br_viaPoint;
+	float br_viaUntil;					// not worth it after that
 #endif
 	//
 	int character;									//the bot character
