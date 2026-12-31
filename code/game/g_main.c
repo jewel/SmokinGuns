@@ -750,6 +750,7 @@ void G_InitGame( int levelTime, int randomSeed, int restart ) {
 	srand( randomSeed );
 
 	G_RegisterCvars();
+	G_InitRecord();
 
 	G_ProcessIPBans();
 
@@ -959,6 +960,8 @@ void G_ShutdownGame( int restart ) {
 		trap_FS_FCloseFile( level.logFile );
 		level.logFile = 0;
 	}
+
+	G_ShutdownRecord();
 
 	// write all the client session data so we can get it back
 	G_WriteSessionData();
@@ -2368,6 +2371,7 @@ void Setup_NewRound(void){
 	G_LogPrintf( "ROUND: %i start.\n", (g_round));
 	if (g_gametype.integer == GT_BR)
 		G_LogPrintf( "BR: round %i robbers %i\n", g_round, g_robteam );
+	G_Record( "R %i %i %i", level.time, g_round, g_gametype.integer == GT_BR ? g_robteam : 0 );
 	G_Printf ( "Round %i\n", (g_round));
 	PushMinilogf( "NEWROUND: %i", (g_round));
 
@@ -2395,6 +2399,14 @@ void Setup_NewRound(void){
 	te->r.svFlags |= SVF_BROADCAST;
 }
 
+/*
+A Bank Robbery round is over
+*/
+static void G_BRResult( const char *result ) {
+	G_LogPrintf( "BR: result %s\n", result );
+	G_Record( "E %i %s", level.time, result );
+}
+
 static void BankRobbed( void ){
 	int i;
 
@@ -2402,7 +2414,7 @@ static void BankRobbed( void ){
 	if(level.nextroundstart <= level.time) // only add score if round hasn't been already set up
 		AddScoreRTPTeam(g_robteam, 1);
 
-	G_LogPrintf( "BR: result robbed\n" );
+	G_BRResult( "robbed" );
 	if(g_robteam == TEAM_BLUE){
 		trap_SendServerCommand( -1, va( "cp \"%s robbed the bank.\"",g_blueteam.string ) );
 		G_LogPrintf( "ROUND: Won: %s\n", g_blueteam.string);
@@ -2617,11 +2629,11 @@ void CheckRound(void){
 
 				if (g_gametype.integer == GT_BR) {
 					if (winner == g_robteam)
-						G_LogPrintf( "BR: result defenders_dead\n" );
+						G_BRResult( "defenders_dead" );
 					else if (TeamCount( -1, loser ))
-						G_LogPrintf( "BR: result timeout\n" );
+						G_BRResult( "timeout" );
 					else
-						G_LogPrintf( "BR: result robbers_dead\n" );
+						G_BRResult( "robbers_dead" );
 				}
 
 				AddScoreRTPTeam(winner , 1);
@@ -2711,7 +2723,7 @@ void CheckRound(void){
 
 				G_LogPrintf( "ROUND: Tied.\n" );
 				if (g_gametype.integer == GT_BR)
-					G_LogPrintf( "BR: result tied\n" );
+					G_BRResult( "tied" );
 			}
 			// buffer time until the next round starts
 			if (!g_round || winner == g_robteam)
@@ -4271,6 +4283,8 @@ void G_RunFrame( int levelTime ) {
 
 	// for tracking changes
 	CheckCvars();
+
+	G_RunRecord();
 
 	if (g_listEntity.integer) {
 		for (i = 0; i < MAX_GENTITIES; i++) {

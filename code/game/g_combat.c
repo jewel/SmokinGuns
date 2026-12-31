@@ -708,6 +708,8 @@ void player_die( gentity_t *self, gentity_t *inflictor, gentity_t *attacker, int
 		killer, self->s.number, meansOfDeath, killerName,
 		self->client->pers.netname, obit );
 
+	G_Record( "K %i %i %i %i", level.time, killer, (int)self->s.number, meansOfDeath );
+
 	// broadcast the death event to everyone
 	ent = G_TempEntity( self->r.currentOrigin, EV_OBITUARY );
 	ent->s.eventParm = meansOfDeath;
@@ -1888,6 +1890,11 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker,
 		// Tequila fix: take is a float in SG so round it with a cast to got a real damage
 		targ->health = targ->health - (int)(take+.5);
 		
+		if ( targ->client && attacker->client && attacker != targ ) {
+			G_Record( "H %i %i %i %i %i %i", level.time, (int)attacker->s.number, (int)targ->s.number, (int)take,
+				(int)Distance( attacker->r.currentOrigin, targ->r.currentOrigin ), attacker->client->ps.weapon );
+		}
+
 		// Joe Kari: log damage to Minilog
 		if ( targ->client ) {
 			if ( attacker->client ) {

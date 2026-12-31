@@ -1035,6 +1035,16 @@ int BotAILoadMap( int restart );
 int BotAISetupClient(int client, struct bot_settings_s *settings, qboolean restart);
 int BotAIShutdownClient( int client, qboolean restart );
 int BotAIStartFrame( int time );
+
+//
+// g_record.c
+//
+void G_InitRecord( void );
+void G_ShutdownRecord( void );
+void G_RunRecord( void );
+void QDECL G_Record( const char *fmt, ... ) __attribute__ ((format (printf, 1, 2)));
+void G_RecordShot( gentity_t *ent, int weapon );
+float G_AngleOffView( const vec3_t eye, const vec3_t viewangles, const vec3_t spot );
 void BotTestAAS(vec3_t origin);
 
 #include "g_team.h" // teamplay specific stuff

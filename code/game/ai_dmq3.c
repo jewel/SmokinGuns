@@ -3755,6 +3755,16 @@ float BotEntityVisible(int viewer, vec3_t eye, vec3_t viewangles, float fov, int
 }
 
 /*
+For the game records (g_record.c): when and how bots become aware of people
+*/
+static void BotRecordNotice(bot_state_t *bs, int enemy, qboolean heard) {
+	const float *origin = g_entities[enemy].r.currentOrigin;
+
+	G_Record("N %i %i %i %i %i %i", level.time, bs->client, enemy,
+		(int)G_AngleOffView(bs->eye, bs->viewangles, origin), (int)Distance(bs->eye, origin), heard);
+}
+
+/*
 ==================
 BotFindEnemy
 ==================
@@ -3904,6 +3914,8 @@ int BotFindEnemy(bot_state_t *bs, int curenemy) {
 		}
 		//found an enemy
 		bs->enemy = entinfo.number;
+		if (curenemy < 0)
+			BotRecordNotice(bs, i, qfalse);
 #ifdef SMOKINGUNS
 		{
 			float lock = bot_enemy_lock_time.value;
@@ -3958,6 +3970,7 @@ int BotFindEnemy(bot_state_t *bs, int curenemy) {
 		bs->heard_target != bs->enemy &&
 		!BotSameTeam(bs, bs->heard_target)) {
 		bs->enemy = bs->heard_target;
+		BotRecordNotice(bs, bs->enemy, qtrue);
 		bs->enemysight_time = FloatTime() - 2.0f;
 		bs->enemyvisible_time = FloatTime();
 		AIEnter_Battle_Chase(bs, "heard enemy: investigate sound");

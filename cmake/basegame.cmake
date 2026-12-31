@@ -72,6 +72,7 @@ set(GAME_SOURCES
     ${SOURCE_DIR}/game/g_hit.c
     ${SOURCE_DIR}/game/g_unlagged.c
     ${SOURCE_DIR}/game/g_host.c
+    ${SOURCE_DIR}/game/g_record.c
 )
 
 set(GAME_BINARY_SOURCES ${SOURCE_DIR}/game/g_syscalls.c)

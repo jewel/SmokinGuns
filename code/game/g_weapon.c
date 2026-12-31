@@ -1951,6 +1951,8 @@ void FireWeapon( gentity_t *ent, qboolean altfire, int weapon ) {
 	float spread = bg_weaponlist[weapon].spread;
 	float damage = bg_weaponlist[weapon].damage;
 
+	G_RecordShot( ent, weapon );
+
 	if(ent->client->movestate & MS_WALK){
 		spread *= 1.4f;
 	}
