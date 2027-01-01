@@ -4544,13 +4544,68 @@ BotCheckBuy
 ==================
 */
 #ifdef SMOKINGUNS
+/*
+Nobody buys everything at once: one thing after the other, the better the bot
+the quicker
+*/
+static float BotBuySharp(bot_state_t *bs) {
+	return Com_Clamp(0, 1, (bs->settings.skill - 1) / 4);
+}
+
+static void BotBuyLater(bot_state_t *bs, const char *classname) {
+	if (!bs->buy_num) {
+		bs->buy_next = 0;
+		bs->buy_round = g_roundstarttime;
+		bs->buy_nextTime = FloatTime() + 2.0f - 1.3f * BotBuySharp(bs) + random();
+		// there's no quiet moment to do it in
+		if (g_gametype.integer < GT_RTP)
+			bs->buy_nextTime = FloatTime() + 0.3f + 0.7f * random();
+	}
+	if (bs->buy_num < (int)ARRAY_LEN(bs->buy_list))
+		bs->buy_list[bs->buy_num++] = classname;
+}
+
+// qtrue until the bot has all it wanted
+static qboolean BotBuyNext(bot_state_t *bs) {
+	qboolean rounds = g_gametype.integer >= GT_RTP;
+
+	if (!bs->buy_num)
+		return qfalse;
+	if (BotIsDead(bs) || (rounds && (bs->buy_round != g_roundstarttime ||
+		level.time - g_roundstarttime > BUY_TIME))) {
+		bs->buy_num = 0;
+		return qfalse;
+	}
+	// not while somebody is shooting, and not away from the shop
+	if (bs->buy_nextTime > FloatTime() || (rounds && (bs->enemy >= 0 ||
+		!(bs->cur_ps.stats[STAT_FLAGS] & SF_CANBUY))))
+		return qtrue;
+	if (bs->buy_next == bs->buy_num) {
+		bs->buy_num = 0;
+		BotChooseWeapon(bs);
+		return qfalse;
+	}
+	trap_EA_Command(bs->client, va("cg_buy %s", bs->buy_list[bs->buy_next++]));
+	bs->buy_nextTime = FloatTime() + (bs->buy_next == bs->buy_num ? 0.3f :
+		1.0f - 0.5f * BotBuySharp(bs) + 0.5f * random());
+	return qtrue;
+}
+
+// better stay in the shop?
+qboolean BotIsBuying(bot_state_t *bs) {
+	return bs->buy_num && g_gametype.integer >= GT_RTP && bs->enemy < 0 &&
+		(bs->cur_ps.stats[STAT_FLAGS] & SF_CANBUY);
+}
+
 void BotCheckBuy(bot_state_t *bs){
 	int money, i, mark, mark2;
 	gitem_t *item;
 	qboolean bought = qfalse;
 	qboolean gatlingRole, gatlingBought = qfalse;
 	qboolean sniperRole, sniperBought = qfalse;
-	
+
+	if (BotBuyNext(bs) || BotIsDead(bs))
+		return;
 
 	if(g_gametype.integer >= GT_RTP){
 		if(!(bs->cur_ps.stats[STAT_FLAGS] & SF_CANBUY))
@@ -4586,7 +4641,7 @@ void BotCheckBuy(bot_state_t *bs){
 		!(bs->cur_ps.stats[STAT_WEAPONS] & (1 << WP_DYNAMITE))){
 		item = BG_FindItemForWeapon(WP_DYNAMITE);
 		if(item && item->classname && item->prize <= money){
-			trap_EA_Command(bs->client, va("cg_buy %s", item->classname));
+			BotBuyLater(bs, item->classname);
 			money -= item->prize;
 			bought = qtrue;
 		}
@@ -4597,7 +4652,7 @@ void BotCheckBuy(bot_state_t *bs){
 		!(bs->cur_ps.stats[STAT_WEAPONS] & (1 << WP_GATLING))){
 		item = BG_FindItemForWeapon(WP_GATLING);
 		if(item && item->classname && item->prize <= money){
-			trap_EA_Command(bs->client, va("cg_buy %s", item->classname));
+			BotBuyLater(bs, item->classname);
 			money -= item->prize;
 			bought = gatlingBought = qtrue;
 			if(bot_gatling_debug.integer)
@@ -4607,7 +4662,7 @@ void BotCheckBuy(bot_state_t *bs){
 	if(gatlingRole && money > 0){
 		item = BG_FindItemForAmmo(WP_GATLING_CLIP);
 		if(item && item->classname && item->prize <= money){
-			trap_EA_Command(bs->client, va("cg_buy %s", item->classname));
+			BotBuyLater(bs, item->classname);
 			money -= item->prize;
 			bought = qtrue;
 		}
@@ -4618,7 +4673,7 @@ void BotCheckBuy(bot_state_t *bs){
 		!(bs->cur_ps.stats[STAT_WEAPONS] & (1 << WP_SHARPS))){
 		item = BG_FindItemForWeapon(WP_SHARPS);
 		if(item && item->classname && item->prize <= money){
-			trap_EA_Command(bs->client, va("cg_buy %s", item->classname));
+			BotBuyLater(bs, item->classname);
 			money -= item->prize;
 			bought = sniperBought = qtrue;
 		}
@@ -4695,7 +4750,7 @@ void BotCheckBuy(bot_state_t *bs){
 			item = bg_itemlist+mark;
 		else
 			item = bg_itemlist+mark2;
-		trap_EA_Command(bs->client, va("cg_buy %s", item->classname));
+		BotBuyLater(bs, item->classname);
 		money -= item->prize;
 		bought = qtrue ;
 	}
@@ -4703,7 +4758,7 @@ void BotCheckBuy(bot_state_t *bs){
 	// now look if we have enough money to buy some ammo
 	if(money >= 5){
 		item = BG_FindItemForAmmo(WP_CART_CLIP);
-		trap_EA_Command(bs->client, va("cg_buy %s", item->classname));
+		BotBuyLater(bs, item->classname);
 		money -= item->prize;
 		bought = qtrue ;
 	}
@@ -4754,7 +4809,7 @@ void BotCheckBuy(bot_state_t *bs){
 		item = bg_itemlist+mark2;
 
 	if(mark != -1 || mark2 != -1){
-		trap_EA_Command(bs->client, va("cg_buy %s", item->classname));
+		BotBuyLater(bs, item->classname);
 		money -= item->prize;
 		bought = qtrue ;
 	}
@@ -4762,7 +4817,7 @@ void BotCheckBuy(bot_state_t *bs){
 	// if we have got some more money now, buy pistol ammo
 	if(money >= 5){
 		item = BG_FindItemForAmmo(WP_BULLETS_CLIP);
-		trap_EA_Command(bs->client, va("cg_buy %s", item->classname));
+		BotBuyLater(bs, item->classname);
 		money -= item->prize;
 		bought = qtrue ;
 	}
@@ -7122,6 +7177,8 @@ void BotDeathmatchAI(bot_state_t *bs, float thinktime) {
 	//if the bot removed itself :)
 	if (!bs->inuse) return;
 #ifdef SMOKINGUNS
+	if (BotIsBuying(bs) && !BotBR_WalksByGraph(bs))
+		trap_EA_Move(bs->client, vec3_origin, 0);
 	BotBR_Actions(bs);
 #endif
 	//if the bot executed too many AI nodes

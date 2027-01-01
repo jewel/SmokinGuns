@@ -266,6 +266,10 @@ typedef struct bot_state_s
 	int	waypointtime;
 	int crouchtime;
 	int buytime;
+	const char *buy_list[8];			// what it's going to buy
+	int buy_num, buy_next;
+	float buy_nextTime;
+	int buy_round;
 
 	int cmdweapon;
 	int gatling_role;

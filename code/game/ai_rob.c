@@ -3141,6 +3141,10 @@ static void Rob_Act( bot_state_t *bs ) {
 	if ( Rob_Yield( bs ) ) {
 		return;
 	}
+	robBots[bs->client].doing = "buy";
+	if ( BotIsBuying( bs ) ) {
+		goto wait;
+	}
 	if ( bs->enemy >= 0 && bs->ainode == AINode_Battle_Fight ) {
 		Rob_OnPurpose( bs );
 		return;

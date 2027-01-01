@@ -130,6 +130,9 @@ float BotEntityVisible(int viewer, vec3_t eye, vec3_t viewangles, float fov, int
 //the bot will aim at the current enemy
 void BotAimAtEnemy(bot_state_t *bs);
 //check if the bot should attack
+#ifdef SMOKINGUNS
+qboolean BotIsBuying(bot_state_t *bs);
+#endif
 void BotCheckAttack(bot_state_t *bs);
 //and if he should reload
 #ifdef SMOKINGUNS

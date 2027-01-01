@@ -1415,6 +1415,12 @@ void Guard_Actions( bot_state_t *bs ) {
 		b->there = qfalse;
 		return;
 	}
+	if ( BotIsBuying( bs ) ) {
+		Rob_Wait( bs );
+		b->onTime = FloatTime();
+		b->pathTime = 0;
+		return;
+	}
 	Guard_Decide( bs );
 	if ( bot_br_debug.integer && b->saidDebug < FloatTime() ) {
 		b->saidDebug = FloatTime() + 1;
