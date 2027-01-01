@@ -61,6 +61,7 @@ typedef struct {
 static struct {
 	qboolean		valid;
 	int				levelStart;
+	int				blast;						// the round dynamite was last lit in
 	int				stamp;
 	int				refresh;		// vault to bring up to date next
 	int				numVaults;
@@ -940,6 +941,7 @@ Getting around
 ==================
 */
 
+#define ROB_EARSHOT	1000.0f	// of the gold: from there on somebody might hear it
 #define ROB_CHAIN	24		// nodes to look ahead
 #define ROB_PATH	512
 
@@ -999,6 +1001,9 @@ typedef struct {
 	vec3_t		tryPos;			// where it did before
 	float		swimTime;		// until then it swims for
 	int			swimTo;			// this node
+	qboolean	quiet;			// walks rather than runs, so as not to be heard
+	float		loudUntil;		// has been spotted
+	int			health;
 } robBot_t;
 
 static robBot_t robBots[MAX_CLIENTS];
@@ -1235,6 +1240,8 @@ static void Rob_Creep( bot_state_t *bs, const vec3_t to, float speed ) {
 
 static qboolean Rob_ByDrop( bot_state_t *bs );
 static vec_t *Rob_Middle( int entnum );
+static robVault_t *Rob_PickVault( bot_state_t *bs );
+static gentity_t *Rob_DroppedGold( void );
 static void Rob_Trouble( const vec3_t where, int amount );
 
 // would a jump right now get the bot up there?
@@ -2064,8 +2071,64 @@ static void Rob_Walk( bot_state_t *bs, const int *chain, int n ) {
 			}
 		}
 	}
+	if ( robBots[bs->client].quiet && bs->cur_ps.groundEntityNum != ENTITYNUM_NONE &&
+		( k >= 4 || k == n - 1 ) && FloatTime() - robBots[bs->client].stuckTime < 0.5f ) {
+		robBots[bs->client].creepTime = FloatTime();
+		trap_EA_Action( bs->client, ACTION_WALK );
+		Rob_Steer( bs, to, 200 );
+		return;
+	}
 	Rob_Steer( bs, to, ( k == n - 1 && i == k && Rob_Flat( to, bs->origin ) < 24 ) ||
 		Rob_RiskyWay( chain, n, 4 ) ? 200 : 400 );
+}
+
+/*
+Should it walk, for nobody to hear it? Only bots that think of it, and not
+once an enemy knows where it is.
+*/
+static qboolean Rob_Sneaks( bot_state_t *bs ) {
+	robBot_t *b = &robBots[bs->client];
+	float sharp = Com_Clamp( 0, 1, ( bs->settings.skill - 1 ) / 3 );
+	int health = bs->cur_ps.stats[STAT_HEALTH];
+
+	if ( bs->enemy >= 0 || health < b->health ) {
+		b->loudUntil = FloatTime() + 8;
+	}
+	b->health = health;
+	return b->loudUntil < FloatTime() && ( ( bs->br_planSeed >> 8 ) & 255 ) < 256 * ( 0.25f + 0.75f * sharp );
+}
+
+void Rob_Quiet( bot_state_t *bs, qboolean quiet ) {
+	robBots[bs->client].quiet = Rob_Sneaks( bs ) && quiet;
+}
+
+/*
+Robbers run until somebody by the bank might hear them. There's no point in
+walking once it's been blown open, or when one of them has been spotted, and
+no time for it late in the round.
+*/
+static qboolean Rob_ShouldSneak( bot_state_t *bs ) {
+	extern bot_state_t *botstates[MAX_CLIENTS];
+	robVault_t *v = Rob_PickVault( bs );
+	int i;
+
+	if ( !v || bs->cur_ps.powerups[PW_GOLD] || BotBR_GoldCarrier() >= 0 || Rob_DroppedGold() ||
+		BotBR_VaultIsOpen( v->money ) || level.time - g_roundstarttime > g_roundtime.value * 60000 * 0.6f ) {
+		return qfalse;
+	}
+	for ( i = 0; i < level.maxclients; i++ ) {
+		if ( !Rob_IsMate( NULL, botstates[i] ) ) {
+			continue;
+		}
+		if ( botstates[i]->br_state == BRS_THROWN ) {
+			rob.blast = g_roundstarttime;
+		}
+		if ( i != bs->client && robBots[i].loudUntil > FloatTime() &&
+			Distance( botstates[i]->origin, bs->origin ) < 800 ) {
+			return qfalse;
+		}
+	}
+	return rob.blast != g_roundstarttime && ( Distance( bs->origin, v->origin ) < ROB_EARSHOT || bs->heard_until > FloatTime() - 3 );
 }
 
 // standing on a spot that leads nowhere, like the edge of an open safe: the
@@ -2997,6 +3060,8 @@ qboolean Rob_Begin( bot_state_t *bs ) {
 	if ( level.time < g_roundstarttime + 200 ) {
 		robBots[bs->client].edgeUntil = robBots[bs->client].leapUntil = robBots[bs->client].dodgeUntil = 0;
 		robBots[bs->client].pathLen = 0;
+		robBots[bs->client].loudUntil = 0;
+		robBots[bs->client].health = 0;
 		Rob_OnPurpose( bs );
 		robBots[bs->client].node = node;
 	}
@@ -3114,6 +3179,7 @@ static void Rob_Act( bot_state_t *bs ) {
 	Rob_WorkFree( bs );
 	robBots[bs->client].chainLen = 0;
 	robBots[bs->client].rank = Rob_Rank( bs );
+	Rob_Quiet( bs, Rob_ShouldSneak( bs ) );
 	if ( bs->cur_ps.powerups[PW_GOLD] ) {
 		bs->br_state = BRS_NONE;
 		BotBR_PutAwayDynamite( bs );

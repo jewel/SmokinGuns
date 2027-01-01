@@ -43,6 +43,7 @@ Released under the GNU General Public License, version 2 or later.
 #define GUARD_BREACH	1200	// what the robbers need for a door, as in ai_rob.c
 #define GUARD_SIGHT		2500.0f	// how far off a defender makes out a robber
 #define GUARD_HEAR_BLAST 3500.0f
+#define GUARD_EARSHOT	800.0f	// of a robber
 #define GUARD_SAMPLES	8		// sightings remembered per robber
 #define GUARD_NEWS		16
 #define GUARD_WATCH		5		// points a guard looks at in turn
@@ -111,6 +112,7 @@ typedef struct {
 	float		repost;
 	float		newsTime;	// of the news it acted on
 	qboolean	there;
+	qboolean	posted;		// has been at one of them
 	int			numWatch;
 	vec3_t		watch[GUARD_WATCH];
 	int			watching;
@@ -1367,6 +1369,7 @@ static void Guard_Stand( bot_state_t *bs ) {
 	Rob_Wait( bs );
 	if ( !b->there ) {
 		b->there = qtrue;
+		b->posted = qtrue;
 		Guard_Watch( bs, b->role == GUARD_POST ? NULL : b->about, b->role == GUARD_CUTOFF );
 	}
 	// where one of them was a moment ago, or a noise came from
@@ -1391,6 +1394,28 @@ static void Guard_Stand( bot_state_t *bs ) {
 }
 
 /*
+It runs to its first post and to where it's needed, but walks up to robbers it
+hasn't been spotted by, and to another post later on. Nobody has time for that
+with the gold on its way out.
+*/
+static qboolean Guard_ShouldSneak( bot_state_t *bs ) {
+	guardBot_t *b = &guard.bots[bs->client];
+	guardSample_t *s;
+
+	if ( Guard_GoldNews( bs ) ) {
+		return qfalse;
+	}
+	s = Guard_Trace( bs, qtrue, 8 );
+	if ( !s ) {
+		s = Guard_Trace( bs, qfalse, 8 );
+	}
+	if ( s ) {
+		return Distance( s->pos, bs->origin ) < GUARD_EARSHOT;
+	}
+	return b->role == GUARD_POST && b->posted;
+}
+
+/*
 Called after the AI nodes ran, for everything a defender does apart from
 fighting
 */
@@ -1403,6 +1428,7 @@ void Guard_Actions( bot_state_t *bs ) {
 	}
 	Guard_Sense( bs );
 	BotBR_PutAwayDynamite( bs );
+	Rob_Quiet( bs, Guard_ShouldSneak( bs ) );
 	if ( Rob_GuardBusy( bs ) ) {
 		b->onTime = FloatTime();
 		b->pathTime = 0;	// that was another way

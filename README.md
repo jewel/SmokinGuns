@@ -94,6 +94,8 @@ Changes from the official Smokin' Guns 1.1 (2012)
 * Defender bots think ahead: they watch the ways the robbers might take, tell
   each other and the people on their team what they see, and once the gold is
   gone they try to cut it off on its way out.
+* Bots walk when somebody might hear them and run once they've been spotted, and
+  take a few seconds to buy their guns.
 * The Auto skill keeps the game close: bots get better when the players win and
   worse when they lose.
 * Bots no longer see behind them, shoot through walls at sounds or hit nearly

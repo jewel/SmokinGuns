@@ -44,6 +44,15 @@ looks for 300 spots that some of those can be watched from.
 
 They tell people on their team too, in the team chat.
 
+## Walking and running
+
+Running can be heard, by people and bots, and walking can't. Robbers run until
+they're near the gold, where somebody might hear them, and walk from there.
+They run again once they've been spotted, or a mate next to them has, and after
+the first stick of dynamite, with the gold, and late in the round. Defenders
+run to their first post and to where they're needed, and walk up to a robber
+and to another post. Easy bots often don't think of it.
+
 ## Testing
 
 With the defenders hidden, the robbers should get away every time, from each
