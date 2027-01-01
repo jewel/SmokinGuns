@@ -1,20 +1,30 @@
-# Bank Robbery bots: maps still to fix
+# Bank Robbery bots
 
-With the defenders hiding (`+set bot_br_hide 1`), robber bots rob the bank
-on every Bank Robbery map except these. Their names carry "(bots broken)"
-in the map list (`ui_brokenBotMaps` in `code/ui/ui_gameinfo.c`); take a
-map off that list once its bots work.
+Robbers don't use the bot library's map of the level (the AAS), as it leaves
+out most vaults, cellars and escapes. At map load `code/game/ai_nav.c` walks
+the whole map the way a player would and keeps what it finds as a graph:
+every spot a player can stand, 16 units apart, and the steps, jumps, drops and
+ladders between them, along with the door or breakable each depends on. It
+takes up to a few seconds. `code/game/ai_rob.c` has the robbers follow it: to
+the door to blow, clear of the blast, to the gold and out.
 
-| Map | What goes wrong |
+Defenders, and bots in the other games, still go by the AAS. So do robbers
+on a map that's too big for the graph.
+
+## Testing
+
+With the defenders hidden, the robbers should get away every time, from each
+vault:
+
+    scripts/bot-arena.py --vaults --timescale 40 --rounds 8
+
+Each vault has a game of its own, numbered as the gold is in the map.
+Leave out `--vaults` for real games.
+
+| Setting | What it does |
 |---|---|
-| br_alamo_2 | The safe is in a cellar under a trapdoor. Robbers get in and blow it now and then, but often die to their own dynamite and can't climb the ladder back out. |
-| br_backwater | Big map: robbers reach the gold late in the 2 minute round and run out of time on the way out. |
-| br_cobber | The outer wooden door is breached first and the route to the safe goes the long way round; the gold comes too late to escape. |
-| br_lake | The vault sits in a pit the bot map has no way out of; it needs a jump or ladder out. |
-| br_train | The safe stands on a counter and the thrown dynamite clips its edge; it needs a stick cooked and lobbed from further back. |
-
-Test a map robbers-only with:
-
-    scripts/bot-arena.py --rounds 4 --games 1 --timescale 50 --maps br_lake -- +set bot_br_policy 0 +set bot_br_hide 1
-
-`+set bot_br_debug 2` (or 3) logs what the robbers are doing.
+| `bot_br_hide 1` | defenders stay out of it, unseen and unhurt |
+| `bot_br_vault n` | robbers only go for the nth vault |
+| `bot_br_focus 0` | defenders go out to meet the robbers instead of holding their posts |
+| `bot_br_detours 0` | defenders and the old robber code always go the same way |
+| `bot_br_debug 1` | logs what each robber is up to every second (`ROBAT`), and where it got stuck; 2 adds the blasts, 3 every move |

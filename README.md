@@ -91,8 +91,8 @@ Changes from the official Smokin' Guns 1.1 (2012)
 * With `g_recordGames 1` in the console, the host keeps a record of each game in
   `records/`, with everyone's movements and shots but no names or chat.
   `scripts/record-stats.py` summarizes them.
-* Rebuilt bot maps for the Bank Robbery maps.  Maps where robber bots still
-  don't work are marked "(bots broken)" in Create Server.
+* Robber bots can rob every vault of every Bank Robbery map, as long as nobody
+  stops them.
 * Many fixes for bots getting stuck, looping, or opening doors and trapdoors
   at the wrong time.
 
