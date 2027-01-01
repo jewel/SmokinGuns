@@ -202,6 +202,7 @@ vmCvar_t  ui_initialized;
 vmCvar_t  ui_teamArenaFirstRun;
 #else
 vmCvar_t  ui_sgFirstRun;
+vmCvar_t  ui_version;
 vmCvar_t  ui_farclip;
 #endif
 
@@ -7771,6 +7772,8 @@ static cvarTable_t		cvarTable[] = {
 	{ &ui_teamArenaFirstRun, "ui_teamArenaFirstRun", "0", CVAR_ARCHIVE},
 #else
 	{ &ui_sgFirstRun, "ui_sgFirstRun", "0", CVAR_ARCHIVE},
+	// for the main menu
+	{ &ui_version, "ui_version", "Version " PRODUCT_VERSION, CVAR_ROM},
 	{ &ui_farclip, "ui_farclip", "3", CVAR_ARCHIVE},
 #endif
 	{ &ui_realWarmUp, "g_warmup", "20", CVAR_ARCHIVE},

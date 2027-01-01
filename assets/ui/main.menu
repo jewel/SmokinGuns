@@ -310,6 +310,18 @@ itemDef {
 //    TEXT
 
 itemDef {
+      	name version
+      	cvar "ui_version"
+      	style 0
+      	textscale .2
+      	rect 270 425 640 40
+      	textaligny 32
+      	textalignx 10 
+      	visible 1
+      	decoration 
+	}
+
+itemDef {
       	name modtext
       	text "Smokin' Guns Reloaded v1.1 (c) 2005-2012 Smokin' Guns Productions"
       	style 0
