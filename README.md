@@ -90,7 +90,10 @@ Changes from the official Smokin' Guns 1.1 (2012)
   On a dedicated server it is `bot_minplayers`, and `g_shuffleMaps 1` shuffles
   the maps.
 * Bots can play Bank Robbery: robbers blow open safes, carry the gold out and
-  escape; defenders guard.  They go another way each round.
+  escape.  They go another way each round.
+* Defender bots think ahead: they watch the ways the robbers might take, tell
+  each other and the people on their team what they see, and once the gold is
+  gone they try to cut it off on its way out.
 * The Auto skill keeps the game close: bots get better when the players win and
   worse when they lose.
 * Bots no longer see behind them, shoot through walls at sounds or hit nearly

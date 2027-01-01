@@ -5,7 +5,7 @@ Robbing the bank
 What Bank Robbery bots do on the robbers' side: find the way to the gold
 and out on the map's navigation graph (ai_nav.c), blow the doors on it that
 only dynamite opens, and run for an escape. ai_br.c decides when a bot is
-to get on with this rather than fight, and looks after the defenders.
+to get on with this rather than fight. Defenders (ai_guard.c) walk with this too.
 
 Released under the GNU General Public License, version 2 or later.
 ===========================================================================
@@ -895,7 +895,7 @@ static void Rob_Face( bot_state_t *bs, const vec3_t dir ) {
 }
 
 static qboolean Rob_IsMate( bot_state_t *bs, bot_state_t *other ) {
-	return other && other->inuse && other != bs && BotBR_IsRobber( other ) && BotBR_Playing( other );
+	return other && other->inuse && other != bs && BotBR_IsRobber( other ) == ( !bs || BotBR_IsRobber( bs ) ) && BotBR_Playing( other );
 }
 
 /*
@@ -2838,15 +2838,15 @@ static void Rob_WorkFree( bot_state_t *bs ) {
 }
 
 /*
-Called after the AI nodes ran, for everything a robber does apart from
-standing and fighting
+Called after the AI nodes ran, before anything below that moves the bot;
+qfalse while nobody may move
 */
-static void Rob_Act( bot_state_t *bs ) {
-	int node = Nav_NodeAt( bs->origin, bs->client ), carrier, door, i;
-	robVault_t *v;
-	robDoor_t *d;
-	gentity_t *gold;
+qboolean Rob_Begin( bot_state_t *bs ) {
+	int node = Nav_NodeAt( bs->origin, bs->client );
 
+	robBots[bs->client].doing = "?";
+	robBots[bs->client].thinkMsec = Com_Clamp( 20, 180, level.time - robBots[bs->client].thinkTime );
+	robBots[bs->client].thinkTime = level.time;
 	if ( node >= 0 && ( bs->cur_ps.groundEntityNum != ENTITYNUM_NONE || robBots[bs->client].node < 0 ) ) {
 		robBots[bs->client].node = node;
 	}
@@ -2858,7 +2858,7 @@ static void Rob_Act( bot_state_t *bs ) {
 	}
 	if ( level.time < g_roundstarttime + level.roundNoMoveTime ) {
 		Rob_OnPurpose( bs );
-		return;
+		return qfalse;
 	}
 
 	// without an enemy the AI nodes may be shooting at something in the way;
@@ -2869,6 +2869,78 @@ static void Rob_Act( bot_state_t *bs ) {
 	}
 	// that's for bots that know no better
 	g_entities[bs->client].client->botIgnoreClipUntil = level.time + 500;
+	return qtrue;
+}
+
+/*
+For a defender (ai_guard.c), which has no robbery to do: on along the way set
+by Rob_SetPath. qfalse at the end of it, or when the bot has lost it.
+*/
+qboolean Rob_GuardWalk( bot_state_t *bs ) {
+	if ( !robBots[bs->client].pathLen ) {
+		return qfalse;
+	}
+	return Rob_FollowPath( bs );
+}
+
+// what goes before that: off others' heads, clear of dynamite, out of the way
+qboolean Rob_GuardBusy( bot_state_t *bs ) {
+	Rob_WorkFree( bs );
+	robBots[bs->client].chainLen = 0;
+	robBots[bs->client].rank = bs->client;
+	return Rob_GetOff( bs ) || Rob_Flee( bs ) || Rob_Yield( bs );
+}
+
+void Rob_Wait( bot_state_t *bs ) {
+	if ( Rob_OffHatch( bs ) ) {
+		return;
+	}
+	Rob_OnPurpose( bs );
+	trap_EA_Move( bs->client, vec3_origin, 0 );
+}
+
+// going nowhere because of a fight
+void Rob_Fighting( bot_state_t *bs ) {
+	robBots[bs->client].chainLen = 0;
+	Rob_OnPurpose( bs );
+}
+
+int Rob_Node( bot_state_t *bs ) {
+	return robBots[bs->client].node;
+}
+
+// time: from where the bot is to everywhere
+void Rob_SetPath( bot_state_t *bs, const unsigned short *time, int node ) {
+	robBots[bs->client].pathLen = Nav_PathTo( time, node, NAV_FAR, robBots[bs->client].path, ROB_PATH );
+	Nav_NodeOrigin( node, robBots[bs->client].pathTo );
+	robBots[bs->client].pathTime = 0;
+}
+
+int Rob_Vaults( void ) {
+	return rob.numVaults;
+}
+
+// the gold's entity, and where it can be picked up from
+int Rob_VaultGoals( int vault, const navGoal_t **goals, int *num ) {
+	*goals = rob.vaults[vault].goals;
+	*num = rob.vaults[vault].numGoals;
+	return rob.vaults[vault].money;
+}
+
+int Rob_Escapes( const navGoal_t **goals ) {
+	*goals = rob.escapes;
+	return rob.numEscapes;
+}
+
+static void Rob_Act( bot_state_t *bs ) {
+	int node, carrier, door, i;
+	robVault_t *v;
+	robDoor_t *d;
+	gentity_t *gold;
+
+	if ( !Rob_Begin( bs ) ) {
+		return;
+	}
 	node = robBots[bs->client].node;
 	if ( node >= 0 && rob.escapeTime[node] >= NAV_FAR && !Rob_PickVault( bs ) &&
 		( node = Rob_LiveNode( bs, rob.escapeTime ) ) >= 0 ) {
@@ -3023,9 +3095,6 @@ wait:
 }
 
 void Rob_Actions( bot_state_t *bs ) {
-	robBots[bs->client].doing = "?";
-	robBots[bs->client].thinkMsec = Com_Clamp( 20, 180, level.time - robBots[bs->client].thinkTime );
-	robBots[bs->client].thinkTime = level.time;
 	Rob_Act( bs );
 	Rob_MindTrouble( bs );
 	if ( bot_br_debug.integer > 2 ) {

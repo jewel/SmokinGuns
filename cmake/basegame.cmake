@@ -43,6 +43,7 @@ set(GAME_SOURCES
     ${SOURCE_DIR}/game/ai_dmnet.c
     ${SOURCE_DIR}/game/ai_br.c
     ${SOURCE_DIR}/game/ai_nav.c
+    ${SOURCE_DIR}/game/ai_guard.c
     ${SOURCE_DIR}/game/ai_rob.c
     ${SOURCE_DIR}/game/ai_dmq3.c
     ${SOURCE_DIR}/game/ai_main.c

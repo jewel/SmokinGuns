@@ -9,6 +9,7 @@ Released under the GNU General Public License, version 2 or later.
 extern vmCvar_t bot_br_objectives;
 extern vmCvar_t bot_br_debug;
 extern vmCvar_t bot_br_vault;
+extern vmCvar_t bot_br_talk;
 
 qboolean BotBR_LongTermGoal(bot_state_t *bs, bot_goal_t *goal);
 void BotBR_Actions(bot_state_t *bs);
@@ -35,6 +36,7 @@ enum {
 qboolean BotBR_Playing(bot_state_t *bs);
 qboolean BotBR_IsRobber(bot_state_t *bs);
 int BotBR_GoldCarrier(void);
+qboolean BotBR_VaultIsOpen(int money);
 int BotBR_TeamSeed(bot_state_t *bs);
 qboolean BotBR_HasDynamite(playerState_t *ps);
 qboolean BotBR_SafeFrom(vec3_t blast, vec3_t p, int ignore);
@@ -47,3 +49,17 @@ qboolean Rob_Init(void);
 void Rob_Prepare(void);
 qboolean Rob_Valid(void);
 void Rob_Actions(bot_state_t *bs);
+qboolean Rob_Begin(bot_state_t *bs);
+qboolean Rob_GuardWalk(bot_state_t *bs);
+qboolean Rob_GuardBusy(bot_state_t *bs);
+void Rob_Wait(bot_state_t *bs);
+void Rob_Fighting(bot_state_t *bs);
+int Rob_Node(bot_state_t *bs);
+void Rob_SetPath(bot_state_t *bs, const unsigned short *time, int node);
+int Rob_Vaults(void);
+
+// ai_guard.c
+void Guard_Prepare(void);
+qboolean Guard_Valid(void);
+void Guard_Actions(bot_state_t *bs);
+qboolean Guard_KnowsGoldIsOut(bot_state_t *bs);

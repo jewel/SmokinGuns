@@ -68,3 +68,7 @@ int			Nav_HatchAt( const vec3_t p );	// the trapdoor a player there is over, or 
 // can a player walk straight from a to b, staying on nodes?
 qboolean	Nav_Straight( const vec3_t a, const vec3_t b, int passent );
 int			Nav_EntityStamp( void );	// changes with the doors and breakables
+
+// ai_rob.c: where the gold can be picked up from, and the ways out
+int			Rob_VaultGoals( int vault, const navGoal_t **goals, int *num );	// returns the gold's entity
+int			Rob_Escapes( const navGoal_t **goals );

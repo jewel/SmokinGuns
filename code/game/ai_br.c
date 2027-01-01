@@ -36,6 +36,7 @@ vmCvar_t bot_br_explore;
 vmCvar_t bot_br_record;
 vmCvar_t bot_br_hide;
 vmCvar_t bot_br_vault;
+vmCvar_t bot_br_talk;
 
 extern bot_state_t *botstates[MAX_CLIENTS];
 
@@ -471,6 +472,13 @@ static brVault_t *BotBR_VaultForMoney(int money) {
 			return &br.vaults[i];
 	}
 	return NULL;
+}
+
+// has the vault with this gold been blown open?
+qboolean BotBR_VaultIsOpen(int money) {
+	brVault_t *vault = BotBR_VaultForMoney(money);
+
+	return vault && BotBR_VaultOpen(vault);
 }
 
 /*
@@ -2171,7 +2179,10 @@ void BotBR_Actions(bot_state_t *bs) {
 	BotBR_RecordTrail(bs);
 	if (!BotBR_IsRobber(bs)) {
 		bs->br_state = BRS_NONE;
-		BotBR_Flee(bs);
+		if (Guard_Valid())
+			Guard_Actions(bs);
+		else
+			BotBR_Flee(bs);
 		return;
 	}
 	if (Rob_Valid()) {
@@ -2907,6 +2918,10 @@ static qboolean BotBR_DefenderGoal(bot_state_t *bs, bot_goal_t *goal) {
 
 	BotBR_MakePlan(bs);
 
+	// ai_guard.c does the walking
+	if (Guard_Valid())
+		return BotBR_SetGoal(goal, bs->origin, -1);
+
 	if (bs->br_fleeUntil > FloatTime() && BotBR_SetGoal(goal, bs->br_retreat, -1))
 		return qtrue;
 
@@ -3005,7 +3020,7 @@ qboolean BotBR_LongTermGoal(bot_state_t *bs, bot_goal_t *goal) {
 
 	{
 		qboolean ok = BotBR_IsRobber(bs) ? BotBR_RobberGoal(bs, goal) : BotBR_DefenderGoal(bs, goal);
-		if (ok)
+		if (ok && (BotBR_IsRobber(bs) || !Guard_Valid()))
 			VectorCopy(goal->origin, bs->br_goal);
 		if (bot_br_debug.integer && bs->br_debugTime < FloatTime()) {
 			bs->br_debugTime = FloatTime() + (bot_br_debug.integer > 2 ? 0.25f : 2.0f);
@@ -3061,7 +3076,8 @@ A defender stays around what it guards for as long as the gold is safe,
 rather than going out to meet the robbers
 */
 qboolean BotBR_HoldsPost(bot_state_t *bs) {
-	return BotBR_Focused(bs) && !BotBR_IsRobber(bs) && !BotBR_GoldIsOut();
+	return BotBR_Focused(bs) && !BotBR_IsRobber(bs) &&
+		!(Guard_Valid() ? Guard_KnowsGoldIsOut(bs) : BotBR_GoldIsOut());
 }
 
 /*
@@ -3079,6 +3095,9 @@ qboolean BotBR_IgnoresNoise(bot_state_t *bs) {
 		return qfalse;
 	if (BotBR_IsRobber(bs))
 		return Distance(bs->heard_position, bs->origin) > 400;
+	// ai_guard.c decides what to do about it
+	if (Guard_Valid())
+		return qtrue;
 	return BotBR_HoldsPost(bs) && Distance(bs->heard_position, bs->br_goal) > BR_POST_RADIUS;
 }
 
@@ -3094,7 +3113,7 @@ int BotBR_WantsToChase(bot_state_t *bs) {
 	if (!bot_br_objectives.integer || g_gametype.integer != GT_BR)
 		return -1;
 	// robbers have a job to do
-	if (BotBR_IsRobber(bs))
+	if (BotBR_IsRobber(bs) || Guard_Valid())
 		return qfalse;
 	if (BotBR_HoldsPost(bs) && Distance(bs->lastenemyorigin, bs->br_goal) > BR_POST_RADIUS)
 		return qfalse;
@@ -3108,6 +3127,7 @@ void BotBR_RegisterCvars(void) {
 	trap_Cvar_Register(&bot_br_debug, "bot_br_debug", "0", 0);
 	trap_Cvar_Register(&bot_br_hide, "bot_br_hide", "0", 0);
 	trap_Cvar_Register(&bot_br_vault, "bot_br_vault", "0", 0);
+	trap_Cvar_Register(&bot_br_talk, "bot_br_talk", "1", 0);
 	trap_Cvar_Register(&bot_br_policy, "bot_br_policy", "3", 0);
 	trap_Cvar_Register(&bot_br_explore, "bot_br_explore", "0", 0);
 	trap_Cvar_Register(&bot_br_record, "bot_br_record", "0", 0);
@@ -3123,4 +3143,5 @@ void BotBR_UpdateCvars(void) {
 	trap_Cvar_Update(&bot_br_record);
 	trap_Cvar_Update(&bot_br_hide);
 	trap_Cvar_Update(&bot_br_vault);
+	trap_Cvar_Update(&bot_br_talk);
 }
