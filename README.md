@@ -77,11 +77,18 @@ Changes from the official Smokin' Guns 1.1 (2012)
   and team buttons.  Players who pick a team during buy time play that round.
 * The host can change the settings, bots, map and gametype of a running game
   from Game Setup in the in-game menu.
+* Create Server starts out as Bank Robbery on a random map, 4 against 4 with
+  bots on the Auto skill, and goes through the other maps in random order.
 * When the host leaves, everyone is disconnected instead of being left
   waiting.
 
 **Bots**
 
+* Bots fill the empty places on both teams.  Whoever joins goes on where one of
+  them was, with its health and weapons, and a bot comes back when they leave.
+  "Fill up with bots" in Game Setup says how many, and No lets you choose each bot.
+  On a dedicated server it is `bot_minplayers`, and `g_shuffleMaps 1` shuffles
+  the maps.
 * Bots can play Bank Robbery: robbers blow open safes, carry the gold out and
   escape; defenders guard.  They go another way each round.
 * The Auto skill keeps the game close: bots get better when the players win and
@@ -106,7 +113,8 @@ Edge (137 or later) gets the game, with nothing to install:
     ./smokinguns-browser-server-linux-x86_64
 
 * Multiplayer in the menu joins the server's own game, which starts on a random
-  Bank Robbery map.  Single player runs in the browser, against bots.
+  Bank Robbery map with 4 against 4 bots, whose places people take as they join.
+  The next map is a random one too.  Single player runs in the browser, against bots.
 * Everybody can change the map, gametype, bots and settings from Game Setup.
 * Anybody who can reach the address can play, so keep it to your own network or
   put a proxy with a login in front.
