@@ -155,7 +155,7 @@ static void G_HostCommand( char *text, int *gametype ) {
 			arg = "";
 		}
 		trap_SendConsoleCommand( EXEC_APPEND, va( "addbot \"%s\" %i %s\n", name,
-			(int)Com_Clamp( 1, 5, skill ), arg ) );
+			(int)Com_Clamp( 1, 6, skill ), arg ) );
 	}
 }
 
