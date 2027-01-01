@@ -3099,6 +3099,12 @@ int BotMoveInDir(bot_moveresult_t *moveresult, bot_state_t *bs, vec3_t direction
 	aas_entityinfo_t entinfo;
 	bot_goal_t goal;
 
+#ifdef SMOKINGUNS
+	// what's below looks for a way to the enemy rather than in that
+	// direction, and takes long
+	if (BotBR_WalksByGraph(bs))
+		return Rob_FightStep(bs, direction);
+#endif
 
 	//get the enemy entity info
 	BotEntityInfo(bs->enemy, &entinfo);
@@ -3267,7 +3273,7 @@ bot_moveresult_t BotAttackMove(bot_state_t *bs, int tfl) {
 	}
 
 	//
-	if (bs->attackchase_time > FloatTime() && !BotBR_HoldsPost(bs)) {
+	if (bs->attackchase_time > FloatTime() && !BotBR_HoldsPost(bs) && !BotBR_WalksByGraph(bs)) {
 		//create the chase goal
 		goal.entitynum = attackentity;
 		goal.areanum = bs->lastenemyareanum;

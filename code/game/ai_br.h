@@ -55,6 +55,7 @@ qboolean Rob_GuardWalk(bot_state_t *bs);
 qboolean Rob_GuardBusy(bot_state_t *bs);
 void Rob_Wait(bot_state_t *bs);
 void Rob_Fighting(bot_state_t *bs);
+qboolean Rob_FightStep(bot_state_t *bs, const vec3_t dir);
 int Rob_Node(bot_state_t *bs);
 void Rob_SetPath(bot_state_t *bs, const unsigned short *time, int node);
 int Rob_Vaults(void);

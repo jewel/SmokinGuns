@@ -3049,6 +3049,24 @@ void Rob_Fighting( bot_state_t *bs ) {
 	Rob_OnPurpose( bs );
 }
 
+// a step to the side and the like in one; qfalse when there's no room for it
+qboolean Rob_FightStep( bot_state_t *bs, const vec3_t dir ) {
+	playerState_t ps = bs->cur_ps;
+	vec3_t flat;
+
+	VectorSet( flat, dir[0], dir[1], 0 );
+	if ( VectorNormalize( flat ) < 0.01f ) {
+		return qfalse;
+	}
+	if ( ps.groundEntityNum != ENTITYNUM_NONE &&
+		( !Rob_Predict( bs, &ps, flat, 400, qfalse, 250 ) || Rob_Falls( bs, ps.origin ) ||
+			Rob_Flat( ps.origin, bs->origin ) < 12 ) ) {
+		return qfalse;
+	}
+	trap_EA_Move( bs->client, flat, 400 );
+	return qtrue;
+}
+
 int Rob_Node( bot_state_t *bs ) {
 	return robBots[bs->client].node;
 }
