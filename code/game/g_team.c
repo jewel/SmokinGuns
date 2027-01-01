@@ -1018,7 +1018,11 @@ go to a random point that doesn't telefrag
 ================
 */
 #define	MAX_TEAM_SPAWN_POINTS	32
+#ifndef SMOKINGUNS
 gentity_t *SelectRandomTeamSpawnPoint( int teamstate, team_t team ) {
+#else
+gentity_t *SelectRandomTeamSpawnPoint( int teamstate, team_t team, qboolean isbot ) {
+#endif
 	gentity_t	*spot;
 	int			count;
 	int			selection;
@@ -1148,8 +1152,11 @@ gentity_t *SelectRandomTeamSpawnPoint( int teamstate, team_t team ) {
 	spot = NULL;
 
 	while ((spot = G_Find (spot, FOFS(classname), classname)) != NULL) {
+#ifndef SMOKINGUNS
 		if ( SpotWouldTelefrag( spot ) ) {
-#ifdef SMOKINGUNS
+#else
+		// some lead nowhere for a bot, like a roof
+		if ( SpotWouldTelefrag( spot ) || ( isbot && ( spot->flags & FL_NO_BOTS ) ) ) {
 			badspots[ badcount ] = spot;
 			if (++badcount == MAX_TEAM_SPAWN_POINTS)
 				break;
@@ -1190,7 +1197,11 @@ gentity_t *SelectCTFSpawnPoint ( team_t team, int teamstate, vec3_t origin, vec3
 #endif
 	gentity_t	*spot;
 
+#ifndef SMOKINGUNS
 	spot = SelectRandomTeamSpawnPoint ( teamstate, team );
+#else
+	spot = SelectRandomTeamSpawnPoint ( teamstate, team, isbot );
+#endif
 
 	if (!spot) {
 #ifndef SMOKINGUNS
@@ -1337,10 +1348,24 @@ void CheckTeamStatus(void) {
 
 /*-----------------------------------------------------------------*/
 
+#ifdef SMOKINGUNS
+static void SP_TeamSpawn( gentity_t *ent ) {
+	int i;
+
+	G_SpawnInt( "nobots", "0", &i );
+	if ( i ) {
+		ent->flags |= FL_NO_BOTS;
+	}
+}
+#endif
+
 /*QUAKED team_CTF_redplayer (1 0 0) (-16 -16 -16) (16 16 32)
 Only in CTF games.  Red players spawn here at game start.
 */
 void SP_team_CTF_redplayer( gentity_t *ent ) {
+#ifdef SMOKINGUNS
+	SP_TeamSpawn( ent );
+#endif
 }
 
 
@@ -1348,6 +1373,9 @@ void SP_team_CTF_redplayer( gentity_t *ent ) {
 Only in CTF games.  Blue players spawn here at game start.
 */
 void SP_team_CTF_blueplayer( gentity_t *ent ) {
+#ifdef SMOKINGUNS
+	SP_TeamSpawn( ent );
+#endif
 }
 
 
@@ -1356,6 +1384,9 @@ potential spawning position for red team in CTF games.
 Targets will be fired when someone spawns in on them.
 */
 void SP_team_CTF_redspawn(gentity_t *ent) {
+#ifdef SMOKINGUNS
+	SP_TeamSpawn( ent );
+#endif
 }
 
 /*QUAKED team_CTF_bluespawn (0 0 1) (-16 -16 -24) (16 16 32)
@@ -1363,6 +1394,9 @@ potential spawning position for blue team in CTF games.
 Targets will be fired when someone spawns in on them.
 */
 void SP_team_CTF_bluespawn(gentity_t *ent) {
+#ifdef SMOKINGUNS
+	SP_TeamSpawn( ent );
+#endif
 }
 
 
