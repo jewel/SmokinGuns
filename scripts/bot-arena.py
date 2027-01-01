@@ -27,11 +27,13 @@ BR_MAPS = ["br_alamo_2", "br_backwater", "br_cobber", "br_comanchecanyon", "br_c
            "br_dawnfort", "br_durango", "br_elpaso", "br_farm", "br_hangemhigh", "br_lago",
            "br_lake", "br_mexico", "br_newtown", "br_nonamecity", "br_santacruz", "br_train",
            "br_ghosttown"]
+# maps with more or fewer than two vaults
+VAULTS = {"br_backwater": 3, "br_lake": 1, "br_train": 1}
 BOTS = ["Clint", "Tuco", "Jane", "Sentenza", "Unknown", "ManWithNoName", "TheMexican", "Oakley"]
 TEAM_NAMES = {1: "red", 2: "blue"}
 
 
-def run_game(args, game_id, mapname, port, extra, results, lock):
+def run_game(args, game_id, mapname, vault, port, extra, results, lock):
     home = tempfile.mkdtemp(prefix="sgarena-")
     for spec in args.file:
         src, dest = spec.split("=", 1)
@@ -48,6 +50,8 @@ def run_game(args, game_id, mapname, port, extra, results, lock):
            "+set", "g_roundtime", str(args.roundtime),
            "+set", "bot_minplayers", "0", "+set", "g_doWarmup", "0",
            "+set", "bot_nochat", "1", "+set", "com_hunkmegs", "128"] + extra
+    if vault:
+        cmd += ["+set", "bot_br_hide", "1", "+set", "bot_br_vault", str(vault), "+set", "bot_br_policy", "0"]
     cmd += ["+map", mapname]
     names = BOTS[:]
     random.Random(game_id).shuffle(names)
@@ -81,7 +85,7 @@ def run_game(args, game_id, mapname, port, extra, results, lock):
             parts = line[4:].split()
             ev = parts[0]
             if ev == "round":
-                cur = {"map": mapname, "game": game_id, "robbers": TEAM_NAMES.get(int(parts[3]), parts[3]),
+                cur = {"map": f"{mapname} vault {vault}" if vault else mapname, "game": game_id, "robbers": TEAM_NAMES.get(int(parts[3]), parts[3]),
                        "events": [], "kills": 0, "node_overflows": 0, "decisions": [],
                        "start": time.time()}
             elif cur is None:
@@ -136,7 +140,7 @@ def summarize(rounds):
     lines.append("  per map (robbed/total):")
     for m in sorted(per_map):
         tot = sum(per_map[m].values())
-        lines.append(f"    {m:20s} {per_map[m]['robbed']:3d}/{tot:<3d} timeout {per_map[m]['timeout']}")
+        lines.append(f"    {m:26s} {per_map[m]['robbed']:3d}/{tot:<3d} timeout {per_map[m]['timeout']}")
     return "\n".join(lines)
 
 
@@ -147,6 +151,8 @@ def main():
     ap.add_argument("--maps", default=",".join(BR_MAPS))
     ap.add_argument("--games", type=int, default=1, help="games per map")
     ap.add_argument("--rounds", type=int, default=6, help="rounds per game")
+    ap.add_argument("--vaults", action="store_true",
+                    help="see if the robbers can rob every vault: a game for each, with the defenders hidden")
     ap.add_argument("--bots", type=int, default=3, help="bots per team")
     ap.add_argument("--red-skill", type=float, default=3)
     ap.add_argument("--blue-skill", type=float, default=3)
@@ -165,18 +171,19 @@ def main():
     args, extra = ap.parse_known_args()
     extra = [a for a in extra if a != "--"]
 
-    jobs = [(m, g) for g in range(args.games) for m in args.maps.split(",")]
+    jobs = [(m, v) for g in range(args.games) for m in args.maps.split(",")
+            for v in (range(1, VAULTS.get(m, 2) + 1) if args.vaults else [None])]
     results, lock = [], threading.Lock()
     sem = threading.Semaphore(args.parallel)
     threads = []
 
-    def worker(i, m):
+    def worker(i, m, v):
         with sem:
-            run_game(args, i, m, 28000 + i, extra, results, lock)
+            run_game(args, i, m, v, 28000 + i, extra, results, lock)
 
     t0 = time.time()
-    for i, (m, g) in enumerate(jobs):
-        t = threading.Thread(target=worker, args=(i, m))
+    for i, (m, v) in enumerate(jobs):
+        t = threading.Thread(target=worker, args=(i, m, v))
         t.start()
         threads.append(t)
     for t in threads:
