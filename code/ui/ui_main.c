@@ -213,6 +213,8 @@ void _UI_Refresh( int realtime );
 static void UI_UpdateScreenSize( void );
 #ifdef SMOKINGUNS
 static void UI_UpdateHosting( void );
+static void UI_SetupRandomMap( void );
+static qboolean UI_InHostedGame( void );
 #endif
 qboolean _UI_IsFullscreen( void );
 #ifdef SMOKINGUNS
@@ -3029,6 +3031,9 @@ static qboolean UI_NetGameType_HandleKey(int flags, float *special, int key) {
 		trap_Cvar_Set( "ui_mapIndex", va("%d", ui_mapIndex.integer));
 
 		Menu_SetFeederSelection(NULL, FEEDER_ALLMAPS, ui_mapIndex.integer, NULL);
+
+		if (!UI_InHostedGame())
+			UI_SetupRandomMap();
 #endif
 		return qtrue;
 	}
@@ -3980,6 +3985,11 @@ static void UI_HostCvarSet( const char *name, const char *value ) {
 	}
 }
 
+// whether the game setup screen leaves it to the server to add bots
+static qboolean UI_SetupFillsBots( void ) {
+	return trap_Cvar_VariableValue( "setup_bot_minplayers" ) > 0;
+}
+
 /*
 ===============
 UI_UpdateHosting
@@ -3989,13 +3999,20 @@ played, and ui_remoteHost when it is played on another machine
 ===============
 */
 static void UI_UpdateHosting( void ) {
-	static int	wasHosting = -1, wasRemote = -1;
+	static int	wasHosting = -1, wasRemote = -1, wasBotSlots = -2;
+	int			botSlots;
 	int			remote = UI_RemoteHost();
 	int			hosting = remote || trap_Cvar_VariableValue( "sv_running" ) != 0;
 
 	if ( hosting != wasHosting || remote != wasRemote ) {
 		trap_Cvar_SetValue( "ui_hosting", wasHosting = hosting );
 		trap_Cvar_SetValue( "ui_remoteHost", wasRemote = remote );
+	}
+
+	// which list of bots Game Setup shows: none while they fill the teams
+	botSlots = UI_SetupFillsBots() ? -1 : trap_Cvar_VariableValue( "ui_actualNetGameType" );
+	if ( botSlots != wasBotSlots ) {
+		trap_Cvar_SetValue( "ui_botSlots", wasBotSlots = botSlots );
 	}
 }
 
@@ -4031,6 +4048,7 @@ typedef struct {
 	const char	*defaultValue;	// shown until the game module has created the cvar
 	qboolean	needsMap;		// can only change when a map starts
 	qboolean	hostOnly;		// not for players on somebody else's server
+	qboolean	remember;		// starts out as the last game had it, from the ui_ cvar
 	char		pending[MAX_CVAR_VALUE_STRING];	// applied, waiting for the next map
 	qboolean	isPending;
 } setupCvar_t;
@@ -4061,6 +4079,8 @@ static setupCvar_t setupCvars[] = {
 	{ "sv_zombietime", "2", qfalse, qtrue },
 	{ "sv_reconnectlimit", "3", qfalse, qtrue },
 	{ "g_password", "", qfalse, qtrue },
+	{ "bot_minplayers", "8", qfalse, qfalse, qtrue },
+	{ "g_shuffleMaps", "1", qfalse, qfalse, qtrue },
 };
 
 // what the bot slots and the skill were when the screen was opened in a game
@@ -4079,7 +4099,11 @@ static void UI_SetupLoadCvars( void ) {
 	for ( i = 0; i < ARRAY_LEN( setupCvars ); i++ ) {
 		setupCvar_t *cv = &setupCvars[i];
 
-		UI_HostCvarBuffer( cv->name, value, sizeof( value ) );
+		if ( cv->remember && !UI_InHostedGame() ) {
+			trap_Cvar_VariableStringBuffer( va( "ui_%s", cv->name ), value, sizeof( value ) );
+		} else {
+			UI_HostCvarBuffer( cv->name, value, sizeof( value ) );
+		}
 		if ( cv->isPending ) {
 			Q_strncpyz( value, cv->pending, sizeof( value ) );
 		} else if ( !value[0] ) {
@@ -4111,6 +4135,9 @@ static void UI_SetupWriteCvars( qboolean startingMap ) {
 		UI_HostCvarBuffer( cv->name, current, sizeof( current ) );
 		if ( cv->hostOnly && UI_RemoteHost() ) {
 			continue;
+		}
+		if ( cv->remember && !UI_RemoteHost() ) {
+			trap_Cvar_Set( va( "ui_%s", cv->name ), value );
 		}
 
 		if ( cv->needsMap && !startingMap ) {
@@ -4161,6 +4188,52 @@ static int UI_SetupBotOnClient( int client, int *team ) {
 
 /*
 ===============
+UI_SetupRandomMap
+
+Picks any of the maps for the gametype on the screen
+===============
+*/
+static void UI_SetupRandomMap( void ) {
+	static qboolean	seeded = qfalse;
+	qtime_t			now;
+	int				count = UI_MapCountByGameType( qfalse );
+
+	if ( !seeded ) {
+		srand( trap_RealTime( &now ) );
+		seeded = qtrue;
+	}
+	if ( count > 0 ) {
+		Menu_SetFeederSelection( NULL, FEEDER_ALLMAPS, rand() % count, "createserver" );
+	}
+}
+
+/*
+===============
+UI_SetupLoadNew
+
+What to start with when no game is being played
+===============
+*/
+static void UI_SetupLoadNew( void ) {
+	int i;
+
+	// once, also for those who have the settings of an older version
+	if ( !trap_Cvar_VariableValue( "ui_setupDefaults" ) ) {
+		trap_Cvar_Set( "ui_setupDefaults", "1" );
+		trap_Cvar_Set( "g_spSkill", va( "%i", numSkillLevels ) );	// Auto
+		for ( i = 0; i < uiInfo.numGameTypes; i++ ) {
+			if ( uiInfo.gameTypes[i].gtEnum == GT_BR ) {
+				ui_netGameType.integer = i;
+				trap_Cvar_Set( "ui_netGameType", va( "%d", i ) );
+				trap_Cvar_Set( "ui_actualNetGameType", va( "%d", GT_BR ) );
+			}
+		}
+	}
+	UI_SetupRandomMap();
+}
+
+/*
+===============
 UI_SetupLoadGame
 
 Shows the game being played: its type, map, team names and bots
@@ -4202,6 +4275,9 @@ static void UI_SetupLoadGame( void ) {
 		for ( slot = 0; slot < PLAYERS_PER_TEAM; slot++ ) {
 			setupBots.client[side][slot] = -1;
 		}
+	}
+	if ( UI_SetupFillsBots() ) {
+		return;
 	}
 	// bots that don't fit in the slots just stay out of this screen's hands
 	for ( i = 0; i < MAX_CLIENTS; i++ ) {
@@ -4274,8 +4350,16 @@ static void UI_SetupApply( void ) {
 		}
 	}
 
+	if ( UI_SetupFillsBots() && skill != setupBots.skill ) {
+		// others with the new skill come at once
+		if ( UI_RemoteHost() ) {
+			UI_HostCvarSet( "g_spSkill", va( "%i", skill ) );
+		}
+		UI_HostCommand( "kickbots" );
+	}
+
 	// kick the bots that go before adding the ones that come, to have room
-	for ( pass = 0; pass < 2; pass++ ) {
+	for ( pass = 0; pass < 2 && !UI_SetupFillsBots(); pass++ ) {
 		for ( side = 0; side < 2; side++ ) {
 			for ( slot = 0; slot < PLAYERS_PER_TEAM; slot++ ) {
 				int value = trap_Cvar_VariableValue( va( setupSlotCvars[side], slot + 1 ) );
@@ -4296,7 +4380,7 @@ static void UI_SetupApply( void ) {
 			}
 		}
 	}
-	if ( skill != setupBots.skill && UI_RemoteHost() ) {
+	if ( skill != setupBots.skill && UI_RemoteHost() && !UI_SetupFillsBots() ) {
 		UI_HostCvarSet( "g_spSkill", va( "%i", skill ) );
 	}
 	UI_HostFlush();
@@ -4331,6 +4415,8 @@ static void UI_RunMenuScript(char **args) {
 #else
 			if(Q_stricmp(name, "SkirmishStart") == 0) {
 				trap_Cvar_Set("ui_singlePlayerActive", "1");
+				trap_Cvar_Set( "bot_minplayers", "0" );
+				trap_Cvar_Set( "g_shuffleMaps", "0" );
 			} else {
 				trap_Cvar_Set("ui_singlePlayerActive", "0");
 				trap_Cvar_SetValue( "dedicated", Com_Clamp( 0, 2, ui_dedicated.integer ) );
@@ -4406,7 +4492,11 @@ static void UI_RunMenuScript(char **args) {
 #endif
 			trap_Cvar_Set("sv_maxClients", va("%d",clients));
 
+#ifdef SMOKINGUNS
+			for (i = 0; i < PLAYERS_PER_TEAM && !(Q_stricmp(name, "SkirmishStart") && UI_SetupFillsBots()); i++) {
+#else
 			for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+#endif
 				int bot = trap_Cvar_VariableValue( va("ui_blueteam%i", i+1));
 				if (bot > 1) {
 					if (ui_actualNetGameType.integer >= GT_TEAM) {
@@ -4458,6 +4548,8 @@ static void UI_RunMenuScript(char **args) {
 			UI_SetupLoadCvars();
 			if (UI_InHostedGame())
 				UI_SetupLoadGame();
+			else
+				UI_SetupLoadNew();
 #endif
 		} else if (Q_stricmp(name, "updateSPMenu") == 0) {
 			UI_SetCapFragLimits(qtrue);
@@ -7358,6 +7450,9 @@ typedef struct {
 
 #ifdef SMOKINGUNS
 vmCvar_t	ui_specifyAddress;
+vmCvar_t	ui_bot_minplayers;
+vmCvar_t	ui_g_shuffleMaps;
+vmCvar_t	ui_setupDefaults;
 #endif
 
 vmCvar_t	ui_ffa_fraglimit;
@@ -7601,6 +7696,11 @@ static cvarTable_t		cvarTable[] = {
 	{ &ui_blueteam, "ui_blueteam", DEFAULT_BLUETEAM_NAME, CVAR_ARCHIVE },
 #endif
 	{ &ui_dedicated, "ui_dedicated", "0", CVAR_ARCHIVE },
+#ifdef SMOKINGUNS
+	{ &ui_bot_minplayers, "ui_bot_minplayers", "8", CVAR_ARCHIVE },
+	{ &ui_g_shuffleMaps, "ui_g_shuffleMaps", "1", CVAR_ARCHIVE },
+	{ &ui_setupDefaults, "ui_setupDefaults", "0", CVAR_ARCHIVE },
+#endif
 #ifndef SMOKINGUNS
 	{ &ui_gameType, "ui_gametype", "3", CVAR_ARCHIVE },
 #else

@@ -1978,6 +1978,91 @@ static int AddDefaultWeapons( playerState_t *ps ) {
 }
 #endif
 
+#ifdef SMOKINGUNS
+/*
+===========
+Taking the place of a bot, see G_TakeOverBot
+
+What the bot had waits here for the player's ClientSpawn
+============
+*/
+static struct {
+	int				player;		// who gets it, if inUse
+	qboolean		inUse;
+	playerState_t	ps;
+	int				carriedGatlingAmmo;
+} takeOver;
+
+void G_SaveForTakeOver( gentity_t *bot, gentity_t *player ) {
+	playerState_t	*ps = &bot->client->ps;
+	int				i;
+
+	takeOver.player = player - g_entities;
+	takeOver.inUse = qtrue;
+	takeOver.ps = *ps;
+	takeOver.carriedGatlingAmmo = bot->client->carriedGatlingAmmo;
+
+	// a deployed gatling changes hands too
+	for ( i = MAX_CLIENTS; i < level.num_entities; i++ ) {
+		gentity_t *gatling = &g_entities[i];
+
+		if ( !gatling->inuse || gatling->s.eType != ET_TURRET ) {
+			continue;
+		}
+		if ( gatling->s.eventParm == bot->s.number ) {
+			gatling->s.eventParm = player->s.number;
+		}
+		if ( gatling->s.torsoAnim == bot->s.number ) {
+			gatling->s.torsoAnim = player->s.number;
+		}
+	}
+
+	// it is all taken, so the bot has nothing to drop
+	ps->stats[STAT_WEAPONS] = 0;
+	ps->stats[STAT_ARMOR] = 0;
+	ps->stats[STAT_GATLING_MODE] = 0;
+	ps->stats[STAT_FLAGS] &= ~( SF_SEC_PISTOL | SF_GAT_CARRY );
+	memset( ps->powerups, 0, sizeof( ps->powerups ) );
+}
+
+static void G_LoadTakeOver( gentity_t *ent ) {
+	playerState_t	*ps = &ent->client->ps;
+	playerState_t	*from = &takeOver.ps;
+	int				flags = SF_SEC_PISTOL | SF_GAT_CARRY | SF_GAT_CHANGE;
+
+	memcpy( ps->ammo, from->ammo, sizeof( ps->ammo ) );
+	ps->stats[STAT_WEAPONS] = from->stats[STAT_WEAPONS];
+	ps->stats[STAT_ARMOR] = from->stats[STAT_ARMOR];
+	ps->stats[STAT_MONEY] = from->stats[STAT_MONEY];
+	ps->stats[STAT_OLDWEAPON] = from->stats[STAT_OLDWEAPON];
+	ps->stats[STAT_GATLING_MODE] = from->stats[STAT_GATLING_MODE];
+	ps->stats[STAT_FLAGS] = ( ps->stats[STAT_FLAGS] & ~flags ) | ( from->stats[STAT_FLAGS] & flags );
+	ps->powerups[PW_SCOPE] = from->powerups[PW_SCOPE];
+	ps->powerups[PW_BELT] = from->powerups[PW_BELT];
+	ps->powerups[PW_GOLD] = from->powerups[PW_GOLD];
+	ps->powerups[PW_GATLING] = from->powerups[PW_GATLING];
+	VectorCopy( from->grapplePoint, ps->grapplePoint );
+	ent->client->carriedGatlingAmmo = takeOver.carriedGatlingAmmo;
+	ps->weapon = from->weapon;
+	ps->weapon2 = from->weapon2;
+
+	// bots of lower skill are at their best with less health than people are
+	ps->stats[STAT_HEALTH] = from->stats[STAT_HEALTH];
+	if ( from->stats[STAT_MAX_HEALTH] > 0 ) {
+		ps->stats[STAT_HEALTH] = from->stats[STAT_HEALTH] * ps->stats[STAT_MAX_HEALTH] / from->stats[STAT_MAX_HEALTH];
+	}
+	if ( ps->stats[STAT_HEALTH] < 1 ) {
+		ps->stats[STAT_HEALTH] = 1;
+	}
+	ent->health = ps->stats[STAT_HEALTH];
+
+	VectorCopy( from->velocity, ps->velocity );
+	// it may be somewhere too low to stand
+	ps->pm_flags |= from->pm_flags & PMF_DUCKED;
+	ps->viewheight = from->viewheight;
+}
+#endif
+
 /*
 ===========
 ClientSpawn
@@ -2013,6 +2098,8 @@ void ClientSpawn(gentity_t *ent) {
 	int		defaultWeapon =	WP_NONE;
 	qboolean	player_died;
 	qboolean	specwatch = ent->client->specwatch;
+	qboolean	takingOver = takeOver.inUse && takeOver.player == ent - g_entities &&
+					ent->client->sess.sessionTeam < TEAM_SPECTATOR;
 #endif
 
 	index = ent - g_entities;
@@ -2048,7 +2135,11 @@ void ClientSpawn(gentity_t *ent) {
 						!!(ent->r.svFlags & SVF_BOT));
 	}
 #else
-	if ( client->sess.sessionTeam == TEAM_SPECTATOR && (g_gametype.integer != GT_DUEL ||
+	if ( takingOver ) {
+		spawnPoint = NULL;
+		VectorCopy( takeOver.ps.origin, spawn_origin );
+		VectorCopy( takeOver.ps.viewangles, spawn_angles );
+	} else if ( client->sess.sessionTeam == TEAM_SPECTATOR && (g_gametype.integer != GT_DUEL ||
 		client->realspec)) {
 		spawnPoint = SelectSpectatorSpawnPoint (
 						spawn_origin, spawn_angles, ent->mappart);
@@ -2289,7 +2380,7 @@ void ClientSpawn(gentity_t *ent) {
 		}
 
 		// don't apply this in duel mode
-		if(g_gametype.integer != GT_DUEL){
+		if(g_gametype.integer != GT_DUEL && !takingOver){
 			// make sure the player doesn't interfere with KillBox
 			trap_UnlinkEntity (ent);
 			G_KillBox( ent );
@@ -2319,6 +2410,10 @@ void ClientSpawn(gentity_t *ent) {
 		if(client->ps.stats[STAT_MONEY] < min_money)
 			client->ps.stats[STAT_MONEY] = min_money;
 
+		if ( takingOver ) {
+			G_LoadTakeOver( ent );
+		}
+
 		client->ps.weaponstate = WEAPON_READY;
 		//do idle animation
 		client->ps.weaponAnim = WP_ANIM_IDLE;
@@ -2344,6 +2439,10 @@ void ClientSpawn(gentity_t *ent) {
 
 	if (!level.intermissiontime) {
 		if (ent->client->sess.sessionTeam != TEAM_SPECTATOR) {
+#ifdef SMOKINGUNS
+			// there was room for the bot
+			if ( !takingOver )
+#endif
 			G_KillBox(ent);
 			// force the base weapon up
 #ifndef SMOKINGUNS
@@ -2387,6 +2486,9 @@ void ClientSpawn(gentity_t *ent) {
 	ClientThink( ent-g_entities );
 
 #ifdef SMOKINGUNS
+	if ( takingOver ) {
+		takeOver.inUse = qfalse;
+	}
 	client->player_died = qtrue;
 	client->specwatch = specwatch;
 #endif

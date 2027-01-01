@@ -115,7 +115,7 @@ itemDef {
 	forecolor 1 1 1 1
 	backcolor 1 1 1 1 
 	visible 1
-	action { uiScript hostCommand "kickbots" ; uiScript closeingame }
+	action { uiScript hostCommand "set bot_minplayers 0" ; uiScript hostCommand "kickbots" ; uiScript closeingame }
 	mouseEnter { show remove_alt }
       	mouseExit { hide remove_alt }
 	}

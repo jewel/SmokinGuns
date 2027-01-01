@@ -25,6 +25,9 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 
 #include "g_local.h"
 
+#ifdef SMOKINGUNS
+static void G_ShuffleNextMap( void );
+#endif
 /*
  * In dieser Datei werden die neuen Server-Cvars fuer BR-Debugging,
  * Teamplan, Dynamitkauf, Verteidiger-Stopp, Gegnerbindung und Gatling-Taktik
@@ -122,6 +125,7 @@ vmCvar_t	g_maxteamkills;
 vmCvar_t	g_teamkillsforgettime;
 vmCvar_t	g_teamkillschecktime;
 vmCvar_t	g_mapcycles;
+vmCvar_t	g_shuffleMaps;
 #endif
 vmCvar_t	g_password;
 vmCvar_t	g_needpass;
@@ -276,6 +280,7 @@ static cvarTable_t		gameCvarTable[] = {
 	{ &g_teamkillsforgettime, "g_teamkillsforgettime", "0", CVAR_ARCHIVE | CVAR_NORESTART, 0, qtrue },
 	{ &g_teamkillschecktime, "g_teamkillschecktime", "0", CVAR_ARCHIVE | CVAR_NORESTART, 0, qtrue },
 	{ &g_mapcycles, "g_mapcycles", "", CVAR_ARCHIVE, 0, qtrue },
+	{ &g_shuffleMaps, "g_shuffleMaps", "0", 0, 0, qfalse },
 	{ &g_everyoneHosts, "g_everyoneHosts", "0", 0, 0, qfalse },
 #endif
 
@@ -444,6 +449,12 @@ Q_EXPORT intptr_t vmMain( int command, int arg0, int arg1, int arg2, int arg3, i
 		ClientDisconnect( arg0 );
 		return 0;
 	case GAME_CLIENT_BEGIN:
+#ifdef SMOKINGUNS
+		// some come in on a team, with rounds only after Cmd_Team_f
+		if ( g_gametype.integer < GT_RTP && level.clients[arg0].sess.sessionTeam < TEAM_SPECTATOR ) {
+			G_TakeOverBot( &g_entities[arg0] );
+		}
+#endif
 		ClientBegin( arg0 );
 		return 0;
 	case GAME_CLIENT_COMMAND:
@@ -939,6 +950,7 @@ void G_InitGame( int levelTime, int randomSeed, int restart ) {
 	}
 
 #ifdef SMOKINGUNS
+	G_ShuffleNextMap();
 	PushMinilogf( "MAP: %s" , map ) ;
 #else
 	G_RemapTeamShaders();
@@ -1589,6 +1601,75 @@ void BeginIntermission( void ) {
 }
 
 
+#ifdef SMOKINGUNS
+/*
+=============
+G_ShuffleNextMap
+
+With g_shuffleMaps 1 the next map is picked at random from those for the
+gametype, and none comes back before all of them had their turn. A nextmap that
+somebody else has set, for a rotation of their own, is left alone.
+=============
+*/
+static void G_ShuffleNextMap( void ) {
+	char		files[8192], played[MAX_STRING_CHARS];
+	char		nextmap[MAX_STRING_CHARS], ours[MAX_QPATH];
+	char		map[MAX_QPATH], current[MAX_QPATH], pick[MAX_QPATH];
+	char		*file;
+	int			num, i, pass, count = 0;
+
+	trap_Cvar_VariableStringBuffer( "nextmap", nextmap, sizeof( nextmap ) );
+	trap_Cvar_VariableStringBuffer( "g_shuffledMap", ours, sizeof( ours ) );
+	if ( nextmap[0] && Q_stricmp( nextmap, ours ) ) {
+		return;
+	}
+	trap_Cvar_Update( &g_shuffleMaps );
+	if ( !g_shuffleMaps.integer ) {
+		trap_Cvar_Set( "nextmap", "" );
+		trap_Cvar_Set( "g_shuffledMap", "" );
+		return;
+	}
+
+	trap_Cvar_VariableStringBuffer( "mapname", current, sizeof( current ) );
+	Q_strlwr( current );
+	trap_Cvar_VariableStringBuffer( "g_shufflePlayed", played, sizeof( played ) );
+	if ( !strstr( played, va( " %s ", current ) ) ) {
+		if ( strlen( played ) + strlen( current ) + 3 > sizeof( played ) ) {
+			played[0] = '\0';
+		}
+		Q_strcat( played, sizeof( played ), va( " %s ", current ) );
+	}
+
+	num = trap_FS_GetFileList( "maps", ".bsp", files, sizeof( files ) );
+	for ( pass = 0; pass < 2 && !count; pass++ ) {
+		if ( pass ) {
+			// all had their turn, but not the same one twice in a row
+			Com_sprintf( played, sizeof( played ), " %s ", current );
+		}
+		for ( i = 0, file = files; i < num; i++, file += strlen( file ) + 1 ) {
+			COM_StripExtension( file, map, sizeof( map ) );
+			Q_strlwr( map );
+			if ( BG_MapPrefix( map, g_gametype.integer ) != g_gametype.integer ||
+				strstr( played, va( " %s ", map ) ) ) {
+				continue;
+			}
+			// the one that was picked before, if it still will do
+			if ( !Q_stricmp( ours, va( "map %s", map ) ) ) {
+				Q_strncpyz( pick, map, sizeof( pick ) );
+				count = 1;
+				break;
+			}
+			if ( rand() % ++count == 0 ) {
+				Q_strncpyz( pick, map, sizeof( pick ) );
+			}
+		}
+	}
+	trap_Cvar_Set( "g_shufflePlayed", played );
+	trap_Cvar_Set( "nextmap", count ? va( "map %s", pick ) : "" );
+	trap_Cvar_Set( "g_shuffledMap", count ? va( "map %s", pick ) : "" );
+}
+#endif
+
 /*
 =============
 ExitLevel
@@ -1637,6 +1718,7 @@ void ExitLevel (void) {
 		trap_SendConsoleCommand( EXEC_APPEND, "vstr nextmap\n" );
 	}
 #else
+	G_ShuffleNextMap();
 	trap_SendConsoleCommand( EXEC_APPEND, "vstr nextmap\n" );
 #endif
 
@@ -2301,24 +2383,32 @@ static void G_StartRound( gentity_t *ent ) {
 =================
 G_JoinRoundInProgress
 
-Someone who was only watching and picks a team while players are still
-buying at the start of a round plays this round instead of waiting on the
-bench for the next one, so players who load the map late don't miss it.
+Someone who picks a team in the middle of a round goes on for one of the bots
+that fill it up, if there is one. Someone who was only watching and does so
+while players are still buying at the start of a round plays it in any case
+instead of waiting on the bench for the next one, so players who load the map
+late don't miss it.
 =================
 */
 void G_JoinRoundInProgress( gentity_t *ent, int oldTeam ) {
 	gclient_t *client = ent->client;
 
 	if ( g_gametype.integer < GT_RTP || level.intermissiontime || g_round <= 0 ||
-		level.warmupTime == -1 || level.nextroundstart != -1 ||
-		level.time - g_roundstarttime >= BUY_TIME ) {
-		return;
-	}
-	if ( oldTeam != TEAM_SPECTATOR || client->pers.lastRound == g_round ) {
+		level.warmupTime == -1 || client->pers.lastRound == g_round ) {
 		return;
 	}
 	if ( client->sess.sessionTeam != TEAM_RED_SPECTATOR &&
 		client->sess.sessionTeam != TEAM_BLUE_SPECTATOR ) {
+		return;
+	}
+	if ( G_TakeOverBot( ent ) ) {
+		SetTeam( ent, client->sess.sessionTeam == TEAM_RED_SPECTATOR ? "red" : "blue" );
+		ent->teamchange = 0;
+		client->ps.persistant[PERS_ROBBER] = client->sess.sessionTeam == g_robteam;
+		return;
+	}
+	if ( oldTeam != TEAM_SPECTATOR || level.nextroundstart != -1 ||
+		level.time - g_roundstarttime >= BUY_TIME ) {
 		return;
 	}
 	G_StartRound( ent );
@@ -3945,6 +4035,7 @@ void CheckCvars( void ) {
 #ifdef SMOKINGUNS
 	static int g_passwordMod = -1;
 	static int g_mapcyclesMod = -1;
+	static int g_shuffleMod = -1;
 
 	if ( g_password.modificationCount != g_passwordMod ) {
 		g_passwordMod = g_password.modificationCount;
@@ -3958,6 +4049,11 @@ void CheckCvars( void ) {
 	if ( g_mapcycles.modificationCount != g_mapcyclesMod ) {
 		g_mapcyclesMod = g_mapcycles.modificationCount;
 		trap_SetConfigstring( CS_MAPCYCLES, g_mapcycles.string );
+	}
+
+	if ( g_shuffleMaps.modificationCount != g_shuffleMod ) {
+		g_shuffleMod = g_shuffleMaps.modificationCount;
+		G_ShuffleNextMap();
 	}
 
 	G_UpdateHostSettings();

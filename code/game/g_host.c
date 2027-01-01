@@ -38,7 +38,7 @@ static const char *hostCvars[] = {
 	"g_friendlyFire", "g_chaseonly", "du_enabletrio", "du_forcetrio",
 	"sv_maxclients", "sv_hostname", "g_allowVote", "g_teamAutoJoin",
 	"g_teamForceBalance", "g_specsareflies", "g_splitChat",
-	"g_synchronousClients", "g_spSkill", "g_redteam", "g_blueteam",
+	"g_synchronousClients", "g_spSkill", "bot_minplayers", "g_shuffleMaps", "g_redteam", "g_blueteam",
 	"g_gametype", "mapname",
 };
 

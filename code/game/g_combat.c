@@ -653,6 +653,7 @@ void player_die( gentity_t *self, gentity_t *inflictor, gentity_t *attacker, int
 	}
 #ifdef SMOKINGUNS
 	Rob_Died( self->s.number, meansOfDeath );
+	self->client->pers.lastRound = g_round;
 #endif
 
 	if ( level.intermissiontime ) {

@@ -383,7 +383,7 @@ typedef struct {
 #endif
 
 #ifdef SMOKINGUNS
-	int			lastRound;		// round they left to watch; no joining it again
+	int			lastRound;		// round they left to watch or died in; no joining it again
 #endif
 } clientPersistant_t;
 
@@ -1194,6 +1194,8 @@ extern	hit_info_t	hit_info[NUM_HIT_LOCATIONS];
 
 extern	int			g_round;
 void G_JoinRoundInProgress( gentity_t *ent, int oldTeam );
+qboolean G_TakeOverBot( gentity_t *ent );
+void G_SaveForTakeOver( gentity_t *bot, gentity_t *player );
 extern	int			g_maxmapparts;
 extern	int			g_roundendtime;
 extern	int			g_roundstarttime;

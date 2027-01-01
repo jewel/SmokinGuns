@@ -237,6 +237,232 @@ static void PlayerIntroSound( const char *modelAndSkin ) {
 	trap_SendConsoleCommand( EXEC_APPEND, va( "play sound/player/announce/%s.wav\n", skin ) );
 }
 
+#ifdef SMOKINGUNS
+/*
+===============
+Filling the teams with bots
+
+bot_minplayers is how many play at least, half of them on each team. Bots fill
+the places that people leave open, and someone who joins gets the place of one
+of them (see G_TakeOverBot). When more people than that are on one team, bots
+even out the other. Bots that were added in other ways come on top of these.
+===============
+*/
+static void G_AddBot( const char *name, float skill, const char *team, int delay, char *altname, qboolean filler );
+
+static qboolean G_IsFiller( int client ) {
+	char userinfo[MAX_INFO_STRING];
+
+	if ( level.clients[client].pers.connected != CON_CONNECTED || !( g_entities[client].r.svFlags & SVF_BOT ) ) {
+		return qfalse;
+	}
+	trap_GetUserinfo( client, userinfo, sizeof( userinfo ) );
+	return Info_ValueForKey( userinfo, "filler" )[0] != '\0';
+}
+
+// the team without regard to whether they are in this round. Without teams
+// everybody who plays is on TEAM_FREE, in duels also those waiting for theirs.
+static int G_SideOf( int client ) {
+	int team = level.clients[client].sess.sessionTeam;
+
+	if ( g_gametype.integer == GT_DUEL ) {
+		return level.clients[client].realspec ? TEAM_SPECTATOR : TEAM_FREE;
+	}
+	if ( team == TEAM_RED_SPECTATOR ) {
+		return TEAM_RED;
+	}
+	return team == TEAM_BLUE_SPECTATOR ? TEAM_BLUE : team;
+}
+
+/*
+Counts the people and the filling bots on a side. The people include one who is
+just joining, but nobody else who is still loading the map.
+*/
+static void G_CountSide( int side, int joining, int *people, int *fillers ) {
+	int i;
+
+	*people = *fillers = 0;
+	for ( i = 0; i < level.maxclients; i++ ) {
+		if ( ( level.clients[i].pers.connected != CON_CONNECTED && i != joining ) || G_SideOf( i ) != side ) {
+			continue;
+		}
+		if ( !( g_entities[i].r.svFlags & SVF_BOT ) ) {
+			( *people )++;
+		} else if ( G_IsFiller( i ) ) {
+			( *fillers )++;
+		}
+	}
+}
+
+// how many bots too many a side has; negative when some are missing
+static int G_SurplusBots( int side, int joining ) {
+	int		target, people, others, fillers, unused;
+
+	trap_Cvar_Update( &bot_minplayers );
+	trap_Cvar_Update( &bot_noBR );
+	trap_Cvar_Update( &bot_noDuel );
+
+	G_CountSide( side, joining, &people, &fillers );
+	target = bot_minplayers.integer;
+	if ( target <= 0 || ( g_gametype.integer == GT_BR && bot_noBR.integer ) ||
+		( g_gametype.integer == GT_DUEL && bot_noDuel.integer ) ) {
+		return fillers;
+	}
+	// keep a place free for people to come in
+	if ( g_gametype.integer >= GT_TEAM ) {
+		target = ( target + 1 ) / 2;
+		G_CountSide( side == TEAM_RED ? TEAM_BLUE : TEAM_RED, joining, &others, &unused );
+		if ( target < others ) {
+			target = others;
+		}
+		if ( target > ( level.maxclients - 1 ) / 2 ) {
+			target = ( level.maxclients - 1 ) / 2;
+		}
+	} else if ( target > level.maxclients - 1 ) {
+		target = level.maxclients - 1;
+	}
+	if ( people > target ) {
+		target = people;
+	}
+	return people + fillers - target;
+}
+
+static qboolean G_BotNameTaken( const char *botinfo ) {
+	char	name[MAX_NETNAME];
+	int		i;
+
+	Q_strncpyz( name, Info_ValueForKey( botinfo, "funname" ), sizeof( name ) );
+	if ( !name[0] ) {
+		Q_strncpyz( name, Info_ValueForKey( botinfo, "name" ), sizeof( name ) );
+	}
+	Q_CleanStr( name );
+	for ( i = 0; i < level.maxclients; i++ ) {
+		if ( level.clients[i].pers.connected != CON_DISCONNECTED &&
+			!Q_stricmp( name, level.clients[i].pers.cleanname ) ) {
+			return qtrue;
+		}
+	}
+	return qfalse;
+}
+
+static void G_AddFiller( int side ) {
+	char	name[MAX_NAME_LENGTH];
+	int		i, free = 0, pick = -1;
+
+	for ( i = 0; i < g_numBots; i++ ) {
+		if ( !G_BotNameTaken( g_botInfos[i] ) && rand() % ++free == 0 ) {
+			pick = i;
+		}
+	}
+	if ( pick < 0 ) {
+		if ( !g_numBots ) {
+			return;
+		}
+		pick = rand() % g_numBots;
+	}
+	Q_strncpyz( name, Info_ValueForKey( g_botInfos[pick], "name" ), sizeof( name ) );
+	Q_CleanStr( name );
+	G_AddBot( name, trap_Cvar_VariableValue( "g_spSkill" ),
+		side == TEAM_RED ? "red" : side == TEAM_BLUE ? "blue" : "", 0, "", qtrue );
+}
+
+static qboolean G_IsPlaying( int client ) {
+	return level.clients[client].sess.sessionTeam < TEAM_SPECTATOR &&
+		level.clients[client].ps.stats[STAT_HEALTH] > 0;
+}
+
+/*
+Finds one of the filling bots on a side, one who is playing or one who isn't
+*/
+static int G_FindFiller( int side, qboolean playing ) {
+	int		i, count = 0, pick = -1;
+
+	for ( i = 0; i < level.maxclients; i++ ) {
+		if ( G_IsFiller( i ) && G_SideOf( i ) == side && G_IsPlaying( i ) == playing && rand() % ++count == 0 ) {
+			pick = i;
+		}
+	}
+	return pick;
+}
+
+static void G_RemoveFiller( int side ) {
+	int		bot = G_FindFiller( side, qfalse );
+
+	// nobody vanishes from a round that is being played
+	if ( bot < 0 && ( g_gametype.integer < GT_RTP || level.nextroundstart != -1 || g_round <= 0 ) ) {
+		bot = G_FindFiller( side, qtrue );
+	}
+	if ( bot >= 0 ) {
+		trap_DropClient( bot, "left" );
+	}
+}
+
+/*
+===============
+G_CheckMinimumPlayers
+===============
+*/
+static void G_CheckMinimumPlayers( void ) {
+	static int	nextTime;
+	int			first, last, side, surplus;
+	qboolean	added = qfalse;
+
+	// those who stay for the next map come in after its first frames
+	if ( level.intermissiontime || level.time - level.startTime < 1000 ) {
+		return;
+	}
+	if ( nextTime > level.time && nextTime <= level.time + 500 ) {
+		return;
+	}
+	nextTime = level.time + 500;
+
+	first = g_gametype.integer >= GT_TEAM ? TEAM_RED : TEAM_FREE;
+	last = g_gametype.integer >= GT_TEAM ? TEAM_BLUE : TEAM_FREE;
+	for ( side = first; side <= last; side++ ) {
+		surplus = G_SurplusBots( side, -1 );
+		for ( ; surplus > 0; surplus-- ) {
+			G_RemoveFiller( side );
+		}
+		for ( ; surplus < 0; surplus++ ) {
+			G_AddFiller( side );
+			added = qtrue;
+		}
+	}
+	// as Svcmd_AddBot_f does
+	if ( added && trap_Cvar_VariableIntegerValue( "cl_running" ) ) {
+		trap_SendServerCommand( -1, "loaddefered\n" );
+	}
+}
+
+/*
+===============
+G_TakeOverBot
+
+Gives someone who just joined a team the place of a bot that filled it up, when
+one is playing. The bot leaves, and the next ClientSpawn puts the player where
+it was with what it had. Without teams this is for anybody who joins.
+===============
+*/
+qboolean G_TakeOverBot( gentity_t *ent ) {
+	int		client = ent - g_entities;
+	int		side = G_SideOf( client );
+	int		bot;
+
+	if ( ( ent->r.svFlags & SVF_BOT ) || side == TEAM_SPECTATOR || g_gametype.integer == GT_DUEL ||
+		level.intermissiontime || G_SurplusBots( side, client ) <= 0 ) {
+		return qfalse;
+	}
+	bot = G_FindFiller( side, qtrue );
+	if ( bot < 0 ) {
+		return qfalse;
+	}
+	G_SaveForTakeOver( &g_entities[bot], ent );
+	G_LogPrintf( "TakeOver: %i %i: %s takes the place of %s\n", client, bot,
+		ent->client->pers.netname, level.clients[bot].pers.netname );
+	trap_DropClient( bot, va( "makes room for %s", ent->client->pers.netname ) );
+	return qtrue;
+}
+#else
 /*
 ===============
 G_AddRandomBot
@@ -533,6 +759,7 @@ void G_CheckMinimumPlayers( void ) {
 		}
 	}
 }
+#endif
 
 /*
 ===============
@@ -767,7 +994,7 @@ qboolean G_BotConnect( int clientNum, qboolean restart ) {
 G_AddBot
 ===============
 */
-static void G_AddBot( const char *name, float skill, const char *team, int delay, char *altname) {
+static void G_AddBot( const char *name, float skill, const char *team, int delay, char *altname, qboolean filler ) {
 	int				clientNum;
 	char			*botinfo;
 	char			*key;
@@ -808,6 +1035,9 @@ static void G_AddBot( const char *name, float skill, const char *team, int delay
 	Info_SetValueForKey( userinfo, "rate", "25000" );
 	Info_SetValueForKey( userinfo, "snaps", "20" );
 	Info_SetValueForKey( userinfo, "skill", va("%.2f", skill) );
+	if ( filler ) {
+		Info_SetValueForKey( userinfo, "filler", "1" );
+	}
 
 	if ( skill >= 1 && skill < 2 ) {
 		Info_SetValueForKey( userinfo, "handicap", "50" );
@@ -973,7 +1203,7 @@ void Svcmd_AddBot_f( void ) {
 	// alternative name
 	trap_Argv( 5, altname, sizeof( altname ) );
 
-	G_AddBot( name, skill, team, delay, altname );
+	G_AddBot( name, skill, team, delay, altname, qfalse );
 
 	// if this was issued during gameplay and we are playing locally,
 	// go ahead and load the bot's media immediately

@@ -899,6 +899,11 @@ void SetTeam( gentity_t *ent, char *s ) {
 	VectorCopy(viewangles, ent->client->ps.viewangles);
 	VectorCopy(origin, ent->client->ps.origin);
 
+	// with rounds Cmd_Team_f does this
+	if ( g_gametype.integer < GT_RTP && team < TEAM_SPECTATOR ) {
+		G_TakeOverBot( ent );
+	}
+
 	if ( g_gametype.integer >= GT_RTP){
 		if ( !Q_stricmp( s, "spectator" ) || !Q_stricmp( s, "s" )
 			/*|| (team != oldTeam -3 && team != oldTeam+3)*/)
