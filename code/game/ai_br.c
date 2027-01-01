@@ -2074,6 +2074,8 @@ void BotBR_PutAwayDynamite(bot_state_t *bs) {
 Called after the AI nodes ran, so the breach overrides their choice of
 weapon, view and buttons
 */
+static void BotBR_MakePlan(bot_state_t *bs);
+
 /*
 A carrier the routing can't get out of where it took the gold (it stepped
 into a vault the routing doesn't link back up) walks back the way it came
@@ -2176,6 +2178,7 @@ void BotBR_Actions(bot_state_t *bs) {
 		return;
 	}
 	Rob_Init();
+	BotBR_MakePlan(bs);
 	BotBR_RecordTrail(bs);
 	if (!BotBR_IsRobber(bs)) {
 		bs->br_state = BRS_NONE;
@@ -3086,6 +3089,12 @@ and shoot on the way instead of stopping to fight it out
 */
 qboolean BotBR_FightsOnTheRun(bot_state_t *bs) {
 	return BotBR_Focused(bs) && BotBR_IsRobber(bs) && bs->br_state == BRS_NONE && BotBR_GoldIsOut();
+}
+
+// do ai_rob.c and ai_guard.c take it where it goes?
+qboolean BotBR_WalksByGraph(bot_state_t *bs) {
+	return bot_br_objectives.integer && g_gametype.integer == GT_BR && BotBR_Playing(bs) &&
+		(BotBR_IsRobber(bs) ? Rob_Valid() : Guard_Valid());
 }
 
 // sounds too far from what the bot is up to to go and have a look

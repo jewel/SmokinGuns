@@ -28,7 +28,6 @@ Released under the GNU General Public License, version 2 or later.
 
 #define NAV_GRID		16
 #define NAV_MAX_EDGES	1400000
-#define NAV_MAX_ENTS	254
 #define NAV_HASH		65536
 #define NAV_STEP		22.0f		// as bg_pmove
 #define NAV_LEDGE		40.0f		// what a jump gets up
@@ -53,6 +52,15 @@ typedef struct {
 	byte	risky;			// right by a drop: 1 a deep one, 2 one that kills
 } navNode_t;
 
+// an edge as seen from where it leads to, in one piece as searching is mostly
+// waiting for memory
+typedef struct {
+	int				from;
+	unsigned short	cost;
+	byte			ent;
+	byte			needs;
+} navIn_t;
+
 static struct {
 	qboolean	valid;
 	int			levelStart;
@@ -62,8 +70,7 @@ static struct {
 	int			hash[NAV_HASH];
 	// edges by the node they lead to
 	int			firstIn[NAV_MAX_NODES + 1];
-	int			in[NAV_MAX_EDGES];
-	int			from[NAV_MAX_EDGES];
+	navIn_t		in[NAV_MAX_EDGES];
 	int			numEnts;
 	int			ents[NAV_MAX_ENTS];		// doors and breakables
 	qboolean	overflow;
@@ -769,16 +776,70 @@ static void Nav_MindFalls( void ) {
 	}
 }
 
-static void Nav_IndexEdges( void ) {
+// nodes close to each other on the map end up close in memory
+static int Nav_CompareNodes( const void *a, const void *b ) {
+	const navNode_t *na = &nav.nodes[*(const int *)a], *nb = &nav.nodes[*(const int *)b];
+	int i;
+
+	for ( i = 0; i < 2; i++ ) {
+		if ( na->cell[i] >> 3 != nb->cell[i] >> 3 ) {
+			return ( na->cell[i] >> 3 ) - ( nb->cell[i] >> 3 );
+		}
+	}
+	for ( i = 0; i < 2; i++ ) {
+		if ( na->cell[i] != nb->cell[i] ) {
+			return na->cell[i] - nb->cell[i];
+		}
+	}
+	for ( i = 2; i >= 0; i-- ) {
+		if ( na->origin[i] != nb->origin[i] ) {
+			return na->origin[i] - nb->origin[i];
+		}
+	}
+	return 0;
+}
+
+static void Nav_Sort( void ) {
+	static int order[NAV_MAX_NODES], place[NAV_MAX_NODES];
+	static navNode_t nodes[NAV_MAX_NODES];
+	static navEdge_t edges[NAV_MAX_EDGES];
+	int i, j, n = 0;
+
+	for ( i = 0; i < nav.numNodes; i++ ) {
+		order[i] = i;
+	}
+	qsort( order, nav.numNodes, sizeof( order[0] ), Nav_CompareNodes );
+	for ( i = 0; i < nav.numNodes; i++ ) {
+		place[order[i]] = i;
+	}
+	memcpy( nodes, nav.nodes, nav.numNodes * sizeof( nodes[0] ) );
+	memcpy( edges, nav.edges, nav.numEdges * sizeof( edges[0] ) );
+	for ( i = 0; i < nav.numNodes; i++ ) {
+		navNode_t *node = &nav.nodes[i];
+		*node = nodes[order[i]];
+		for ( j = 0; j < node->numEdges; j++ ) {
+			nav.edges[n + j] = edges[node->firstEdge + j];
+			nav.edges[n + j].to = place[nav.edges[n + j].to];
+		}
+		node->firstEdge = n;
+		n += node->numEdges;
+	}
+	nav.numEdges = n;
+}
+
+// what's worked out from the nodes and edges
+static void Nav_Index( void ) {
 	int i, j;
 
+	memset( nav.hash, -1, sizeof( nav.hash ) );
 	memset( nav.firstIn, 0, sizeof( nav.firstIn ) );
 	for ( i = 0; i < nav.numNodes; i++ ) {
-		for ( j = 0; j < nav.nodes[i].numEdges; j++ ) {
-			int e = nav.nodes[i].firstEdge + j;
-			nav.from[e] = i;
-			nav.firstIn[nav.edges[e].to + 1]++;
-		}
+		int key = Nav_HashKey( nav.nodes[i].cell[0], nav.nodes[i].cell[1] );
+		nav.nodes[i].next = nav.hash[key];
+		nav.hash[key] = i;
+	}
+	for ( i = 0; i < nav.numEdges; i++ ) {
+		nav.firstIn[nav.edges[i].to + 1]++;
 	}
 	for ( i = 0; i < nav.numNodes; i++ ) {
 		nav.firstIn[i + 1] += nav.firstIn[i];
@@ -786,8 +847,12 @@ static void Nav_IndexEdges( void ) {
 	// filling them in moves every start on to the next one's
 	for ( i = 0; i < nav.numNodes; i++ ) {
 		for ( j = 0; j < nav.nodes[i].numEdges; j++ ) {
-			int e = nav.nodes[i].firstEdge + j;
-			nav.in[nav.firstIn[nav.edges[e].to]++] = e;
+			const navEdge_t *e = &nav.edges[nav.nodes[i].firstEdge + j];
+			navIn_t *in = &nav.in[nav.firstIn[e->to]++];
+			in->from = i;
+			in->cost = e->cost;
+			in->ent = e->ent;
+			in->needs = e->needs;
 		}
 	}
 	for ( i = nav.numNodes; i > 0; i-- ) {
@@ -798,6 +863,195 @@ static void Nav_IndexEdges( void ) {
 
 qboolean Nav_Valid( void ) {
 	return nav.valid && nav.levelStart == level.startTime + 1;
+}
+
+/*
+==================
+Ready-made ones
+
+It takes seconds on an old computer, so maps/<map>.nav has the result for the
+maps that come with the game, and what else ai_rob.c has worked out there.
+scripts/bake-nav.py makes them. One that's for another version of this, of the
+map or of its doors isn't used.
+==================
+*/
+
+#define NAV_BAKE_MAGIC	0x3156414e	// "NAV1"
+// count this up, and make them anew, when anything above would come out
+// differently, or what ai_rob.c puts in
+#define NAV_BAKE_VERSION 1
+
+typedef struct {
+	int		magic, version;
+	int		checksum;		// of the map
+	int		ents;			// where its doors and breakables are
+	int		numNodes, numEdges, numExtra;
+} navHeader_t;
+
+static byte nav_extra[1024 * 1024];
+static int nav_numExtra;
+static byte nav_scratch[NAV_MAX_EDGES * 4];
+
+static void Nav_BakeHeader( navHeader_t *h, char *name, int size ) {
+	char map[MAX_QPATH];
+	unsigned int ents = nav.numEnts;
+	int i, j;
+
+	trap_Cvar_VariableStringBuffer( "mapname", map, sizeof( map ) );
+	Com_sprintf( name, size, "maps/%s.nav", map );
+	trap_Cvar_VariableStringBuffer( "sv_mapChecksum", map, sizeof( map ) );
+	memset( h, 0, sizeof( *h ) );
+	h->magic = NAV_BAKE_MAGIC;
+	h->version = NAV_BAKE_VERSION;
+	h->checksum = atoi( map );
+	for ( i = 0; i < nav.numEnts; i++ ) {
+		for ( j = 0; j < 3; j++ ) {
+			ents = ents * 31 + (int)floor( nav_entMins[i][j] + 0.5f );
+			ents = ents * 31 + (int)floor( nav_entMaxs[i][j] + 0.5f );
+		}
+	}
+	h->ents = ents;
+}
+
+void Nav_Bake( const byte *extra, int numExtra ) {
+	navHeader_t h;
+	fileHandle_t f;
+	char name[MAX_QPATH];
+	short last[3] = { 0 };
+	short *s = (short *)nav_scratch;
+	int *to = (int *)nav_scratch;
+	int i, j;
+
+	Nav_BakeHeader( &h, name, sizeof( name ) );
+	h.numNodes = nav.numNodes;
+	h.numEdges = nav.numEdges;
+	h.numExtra = numExtra;
+	trap_FS_FOpenFile( name, &f, FS_WRITE );
+	if ( !f ) {
+		G_Printf( "Can't write %s\n", name );
+		return;
+	}
+	trap_FS_Write( &h, sizeof( h ), f );
+	// one thing after the other, as differences, which packs best
+	for ( j = 0; j < 3; j++ ) {
+		for ( i = 0; i < nav.numNodes; i++ ) {
+			s[i] = nav.nodes[i].origin[j] - last[j];
+			last[j] = nav.nodes[i].origin[j];
+		}
+		trap_FS_Write( s, nav.numNodes * sizeof( s[0] ), f );
+	}
+	for ( i = 0; i < nav.numNodes; i++ ) {
+		s[i] = nav.nodes[i].numEdges | nav.nodes[i].risky << 8;
+	}
+	trap_FS_Write( s, nav.numNodes * sizeof( s[0] ), f );
+	for ( i = 0; i < nav.numNodes; i++ ) {
+		for ( j = 0; j < nav.nodes[i].numEdges; j++ ) {
+			int e = nav.nodes[i].firstEdge + j;
+			to[e] = (int)nav.edges[e].to - i;
+		}
+	}
+	trap_FS_Write( to, nav.numEdges * sizeof( to[0] ), f );
+	for ( i = 0; i < nav.numEdges; i++ ) {
+		s[i] = nav.edges[i].cost;
+	}
+	trap_FS_Write( s, nav.numEdges * sizeof( s[0] ), f );
+	for ( i = 0; i < nav.numEdges; i++ ) {
+		nav_scratch[i] = nav.edges[i].type | nav.edges[i].dir << 4 | nav.edges[i].needs << 6;
+	}
+	trap_FS_Write( nav_scratch, nav.numEdges, f );
+	for ( i = 0; i < nav.numEdges; i++ ) {
+		nav_scratch[i] = nav.edges[i].ent;
+	}
+	trap_FS_Write( nav_scratch, nav.numEdges, f );
+	trap_FS_Write( extra, numExtra, f );
+	trap_FS_FCloseFile( f );
+	G_Printf( "Wrote %s\n", name );
+}
+
+static qboolean Nav_Load( void ) {
+	navHeader_t want, h;
+	fileHandle_t f;
+	char name[MAX_QPATH];
+	short last[3] = { 0 };
+	const short *s = (const short *)nav_scratch;
+	const int *to = (const int *)nav_scratch;
+	int i, j, n, len;
+
+	nav_numExtra = 0;
+	Nav_BakeHeader( &want, name, sizeof( name ) );
+	len = trap_FS_FOpenFile( name, &f, FS_READ );
+	if ( !f ) {
+		return qfalse;
+	}
+	memset( &h, 0, sizeof( h ) );
+	if ( len > (int)sizeof( h ) ) {
+		trap_FS_Read( &h, sizeof( h ), f );
+	}
+	if ( h.magic != want.magic || h.version != want.version || h.checksum != want.checksum || h.ents != want.ents ||
+		h.numNodes <= 0 || h.numNodes > NAV_MAX_NODES || h.numEdges < 0 || h.numEdges > NAV_MAX_EDGES ||
+		h.numExtra < 0 || h.numExtra > (int)sizeof( nav_extra ) ||
+		len != (int)sizeof( h ) + h.numNodes * 8 + h.numEdges * 8 + h.numExtra ) {
+		G_Printf( "%s is for something else\n", name );
+		trap_FS_FCloseFile( f );
+		return qfalse;
+	}
+	for ( j = 0; j < 3; j++ ) {
+		trap_FS_Read( nav_scratch, h.numNodes * 2, f );
+		for ( i = 0; i < h.numNodes; i++ ) {
+			nav.nodes[i].origin[j] = last[j] += s[i];
+		}
+	}
+	trap_FS_Read( nav_scratch, h.numNodes * 2, f );
+	for ( i = n = 0; i < h.numNodes; i++ ) {
+		navNode_t *node = &nav.nodes[i];
+		node->cell[0] = Nav_Cell( node->origin[0] );
+		node->cell[1] = Nav_Cell( node->origin[1] );
+		node->numEdges = s[i] & 255;
+		node->risky = s[i] >> 8 & 255;
+		node->firstEdge = n;
+		n += node->numEdges;
+	}
+	if ( n != h.numEdges ) {
+		trap_FS_FCloseFile( f );
+		return qfalse;
+	}
+	trap_FS_Read( nav_scratch, h.numEdges * 4, f );
+	for ( i = 0; i < h.numNodes; i++ ) {
+		for ( j = 0; j < nav.nodes[i].numEdges; j++ ) {
+			n = nav.nodes[i].firstEdge + j;
+			if ( i + to[n] < 0 || i + to[n] >= h.numNodes ) {
+				trap_FS_FCloseFile( f );
+				return qfalse;
+			}
+			nav.edges[n].to = i + to[n];
+		}
+	}
+	trap_FS_Read( nav_scratch, h.numEdges * 2, f );
+	for ( i = 0; i < h.numEdges; i++ ) {
+		nav.edges[i].cost = s[i];
+	}
+	trap_FS_Read( nav_scratch, h.numEdges, f );
+	for ( i = 0; i < h.numEdges; i++ ) {
+		nav.edges[i].type = nav_scratch[i] & 15;
+		nav.edges[i].dir = nav_scratch[i] >> 4 & 3;
+		nav.edges[i].needs = nav_scratch[i] >> 6;
+	}
+	trap_FS_Read( nav_scratch, h.numEdges, f );
+	for ( i = 0; i < h.numEdges; i++ ) {
+		nav.edges[i].ent = MIN( nav_scratch[i], nav.numEnts );
+	}
+	trap_FS_Read( nav_extra, h.numExtra, f );
+	trap_FS_FCloseFile( f );
+	nav.numNodes = h.numNodes;
+	nav.numEdges = h.numEdges;
+	nav_numExtra = h.numExtra;
+	return qtrue;
+}
+
+// what was given to Nav_Bake; 0 when this wasn't ready-made
+int Nav_Extra( const byte **extra ) {
+	*extra = nav_extra;
+	return nav_numExtra;
 }
 
 qboolean Nav_Init( void ) {
@@ -829,6 +1083,14 @@ qboolean Nav_Init( void ) {
 			nav_numHurt++;
 		}
 	}
+	if ( !trap_Cvar_VariableIntegerValue( "bot_navbake" ) && Nav_Load() ) {
+		Nav_Index();
+		nav.valid = qtrue;
+		G_Printf( "Bot navigation: %d nodes, ready-made, %d msec\n", nav.numNodes, trap_Milliseconds() - start );
+		return qtrue;
+	}
+	nav.numNodes = nav.numEdges = 0;
+	memset( nav.hash, -1, sizeof( nav.hash ) );
 	for ( i = 0; i < nav_numMovers; i++ ) {
 		trap_UnlinkEntity( &g_entities[nav_movers[i]] );
 	}
@@ -848,7 +1110,8 @@ qboolean Nav_Init( void ) {
 	Nav_AddDescents();
 	Nav_MindWalls();
 	Nav_MindFalls();
-	Nav_IndexEdges();
+	Nav_Sort();
+	Nav_Index();
 	nav.valid = nav.numNodes > 0 && !nav.overflow;
 	G_Printf( "Bot navigation: %d nodes, %d edges, %d msec%s\n", nav.numNodes, nav.numEdges, trap_Milliseconds() - start,
 		nav.overflow ? ", out of room" : "" );
@@ -970,6 +1233,15 @@ int Nav_HatchAt( const vec3_t p ) {
 	return ENTITYNUM_NONE;
 }
 
+int Nav_NumEnts( void ) {
+	return nav.numEnts;
+}
+
+// the nth door or breakable
+int Nav_Ent( int n ) {
+	return nav.ents[n];
+}
+
 int Nav_EntityStamp( void ) {
 	int i, stamp = 17;
 
@@ -1023,30 +1295,25 @@ Searching
 
 #define NAV_BUCKETS		8192
 static int nav_bucket[NAV_BUCKETS];
-static int nav_next[NAV_MAX_NODES], nav_prev[NAV_MAX_NODES];
+// what's in the buckets: a node is in there again each time a shorter way to it
+// turns up, and skipped when the time isn't what it was
+static struct { int node, next; } nav_queue[65536];
+static int nav_queueFree, nav_queueUsed;
 
 static void Nav_Queue( unsigned short *time, int node, int t ) {
-	int b;
+	int at = nav_queueFree, b = t % NAV_BUCKETS;
 
-	if ( time[node] != NAV_FAR ) {
-		// out of the bucket it was in
-		if ( nav_prev[node] >= 0 ) {
-			nav_next[nav_prev[node]] = nav_next[node];
-		} else {
-			nav_bucket[time[node] % NAV_BUCKETS] = nav_next[node];
-		}
-		if ( nav_next[node] >= 0 ) {
-			nav_prev[nav_next[node]] = nav_prev[node];
-		}
+	if ( at >= 0 ) {
+		nav_queueFree = nav_queue[at].next;
+	} else if ( nav_queueUsed < ARRAY_LEN( nav_queue ) ) {
+		at = nav_queueUsed++;
+	} else {
+		return;		// never seen more than a few thousand
 	}
 	time[node] = t;
-	b = t % NAV_BUCKETS;
-	nav_prev[node] = -1;
-	nav_next[node] = nav_bucket[b];
-	if ( nav_bucket[b] >= 0 ) {
-		nav_prev[nav_bucket[b]] = node;
-	}
-	nav_bucket[b] = node;
+	nav_queue[at].node = node;
+	nav_queue[at].next = nav_bucket[b];
+	nav_bucket[b] = at;
 }
 
 static int nav_avoid[2048], nav_numAvoid;
@@ -1101,15 +1368,15 @@ void Nav_NoDeadEnds( const unsigned short *out ) {
 	nav_out = out;
 }
 
-static qboolean Nav_DeadEnd( int from, const navEdge_t *edge ) {
+static qboolean Nav_DeadEnd( int from, int to, int ent ) {
 	int i;
 
-	if ( !nav_out || edge->ent || nav_out[edge->to] < NAV_FAR || nav_out[from] >= NAV_FAR ) {
+	if ( !nav_out || ent || nav_out[to] < NAV_FAR || nav_out[from] >= NAV_FAR ) {
 		return qfalse;
 	}
 	// in a closed door that's to be blown up, out to the other side of it
 	for ( i = nav.firstIn[from]; i < nav.firstIn[from + 1]; i++ ) {
-		if ( nav.edges[nav.in[i]].ent ) {
+		if ( nav.in[i].ent ) {
 			return qfalse;
 		}
 	}
@@ -1123,12 +1390,24 @@ void Nav_Bias( const byte *extra ) {
 	nav_bias = extra;
 }
 
+static int nav_busy;
+
+qboolean Nav_Busy( void ) {
+	return nav_busy == level.time;
+}
+
 void Nav_Fill( unsigned short *time, const navGoal_t *goals, int numGoals, qboolean from, int dynamite, int until ) {
 	int i, t, idle = 0;
 	int costOf[NAV_MAX_ENTS + 1][2];
 
+	if ( until >= 3000 ) {
+		nav_busy = level.time;
+	}
+
 	memset( time, 0xff, nav.numNodes * sizeof( *time ) );
 	memset( nav_bucket, -1, sizeof( nav_bucket ) );
+	nav_queueFree = -1;
+	nav_queueUsed = 0;
 	for ( i = 0; i < nav_numAvoid; i++ ) {
 		time[nav_avoid[i]] = 0;
 	}
@@ -1151,23 +1430,43 @@ void Nav_Fill( unsigned short *time, const navGoal_t *goals, int numGoals, qbool
 	}
 	until = MIN( until, NAV_FAR - 1 );
 	for ( t = 0; t <= until && idle <= NAV_BUCKETS; t++, idle++ ) {
-		int node;
-		while ( ( node = nav_bucket[t % NAV_BUCKETS] ) >= 0 ) {
-			int n = from ? nav.nodes[node].numEdges : nav.firstIn[node + 1] - nav.firstIn[node];
+		int at;
+		while ( ( at = nav_bucket[t % NAV_BUCKETS] ) >= 0 ) {
+			int node = nav_queue[at].node, n;
+			nav_bucket[t % NAV_BUCKETS] = nav_queue[at].next;
+			nav_queue[at].next = nav_queueFree;
+			nav_queueFree = at;
 			idle = 0;
-			nav_bucket[t % NAV_BUCKETS] = nav_next[node];
-			if ( nav_next[node] >= 0 ) {
-				nav_prev[nav_next[node]] = -1;
+			if ( time[node] != t ) {
+				continue;
 			}
+			n = from ? nav.nodes[node].numEdges : nav.firstIn[node + 1] - nav.firstIn[node];
 			for ( i = 0; i < n; i++ ) {
-				int e = from ? nav.nodes[node].firstEdge + i : nav.in[nav.firstIn[node] + i];
-				const navEdge_t *edge = &nav.edges[e];
-				int other = from ? edge->to : nav.from[e];
-				int c = costOf[edge->ent][edge->needs], nt;
-				if ( c >= NAV_FAR || Nav_DeadEnd( from ? node : other, edge ) ) {
-					continue;
+				int other, c, nt;
+				if ( from ) {
+					const navEdge_t *edge = &nav.edges[nav.nodes[node].firstEdge + i];
+					other = edge->to;
+					nt = t + edge->cost;
+					if ( nt >= time[other] ) {
+						continue;
+					}
+					c = costOf[edge->ent][edge->needs];
+					if ( c >= NAV_FAR || Nav_DeadEnd( node, other, edge->ent ) ) {
+						continue;
+					}
+				} else {
+					const navIn_t *in = &nav.in[nav.firstIn[node] + i];
+					other = in->from;
+					nt = t + in->cost;
+					if ( nt >= time[other] ) {
+						continue;
+					}
+					c = costOf[in->ent][in->needs];
+					if ( c >= NAV_FAR || Nav_DeadEnd( other, node, in->ent ) ) {
+						continue;
+					}
 				}
-				nt = t + edge->cost + c + ( nav_bias ? nav_bias[from ? node : other] : 0 );
+				nt += c + ( nav_bias ? nav_bias[from ? node : other] : 0 );
 				if ( nt < time[other] && nt <= until ) {
 					Nav_Queue( time, other, nt );
 				}
@@ -1192,7 +1491,7 @@ const navEdge_t *Nav_Next( const unsigned short *time, int node, int dynamite ) 
 
 	for ( i = 0; i < n; i++ ) {
 		int c, t = time[edges[i].to];
-		if ( t >= time[node] || Nav_DeadEnd( node, &edges[i] ) ) {
+		if ( t >= time[node] || Nav_DeadEnd( node, edges[i].to, edges[i].ent ) ) {
 			continue;
 		}
 		c = Nav_EdgeCost( &edges[i], dynamite );
@@ -1202,6 +1501,16 @@ const navEdge_t *Nav_Next( const unsigned short *time, int node, int dynamite ) 
 		}
 	}
 	return best;
+}
+
+static int Nav_InCost( const navIn_t *in, int dynamite ) {
+	navEdge_t e;
+
+	memset( &e, 0, sizeof( e ) );
+	e.cost = in->cost;
+	e.ent = in->ent;
+	e.needs = in->needs;
+	return Nav_EdgeCost( &e, dynamite );
 }
 
 int Nav_PathTo( const unsigned short *time, int node, int dynamite, int *path, int max ) {
@@ -1214,9 +1523,9 @@ int Nav_PathTo( const unsigned short *time, int node, int dynamite, int *path, i
 	for ( n = 1; time[rev] > 0; n++ ) {
 		int prev = -1;
 		for ( i = nav.firstIn[rev]; i < nav.firstIn[rev + 1]; i++ ) {
-			int e = nav.in[i], from = nav.from[e], c = Nav_EdgeCost( &nav.edges[e], dynamite );
+			int from = nav.in[i].from, c = Nav_InCost( &nav.in[i], dynamite );
 			if ( time[from] < time[rev] && c < NAV_FAR && time[from] + c <= time[rev] &&
-				!Nav_DeadEnd( from, &nav.edges[e] ) ) {
+				!Nav_DeadEnd( from, rev, nav.in[i].ent ) ) {
 				prev = from;
 				break;
 			}
@@ -1233,9 +1542,9 @@ int Nav_PathTo( const unsigned short *time, int node, int dynamite, int *path, i
 			path[i] = rev;
 		}
 		for ( j = nav.firstIn[rev]; j < nav.firstIn[rev + 1]; j++ ) {
-			int e = nav.in[j], from = nav.from[e], c = Nav_EdgeCost( &nav.edges[e], dynamite );
+			int from = nav.in[j].from, c = Nav_InCost( &nav.in[j], dynamite );
 			if ( time[from] < time[rev] && c < NAV_FAR && time[from] + c <= time[rev] &&
-				!Nav_DeadEnd( from, &nav.edges[e] ) ) {
+				!Nav_DeadEnd( from, rev, nav.in[j].ent ) ) {
 				rev = from;
 				break;
 			}

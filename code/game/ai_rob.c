@@ -50,6 +50,7 @@ typedef struct {
 	int				door;
 	int				stamp;		// how the other doors were
 	int				filled;		// time is up to date
+	qboolean		old;		// they were filled before something changed
 	int				tryTime;	// when to look again, without any
 	int				used;		// last time
 	int				numGoals;
@@ -61,6 +62,7 @@ static struct {
 	qboolean		valid;
 	int				levelStart;
 	int				stamp;
+	int				refresh;		// vault to bring up to date next
 	int				numVaults;
 	robVault_t		vaults[ROB_MAX_VAULTS];
 	int				numDoors;
@@ -438,18 +440,96 @@ static qboolean Rob_Steady( const vec3_t p ) {
 	return qtrue;
 }
 
+// how the other doors around one are that take dynamite, as a stick may fly
+// past where they were
+static int Rob_DoorStamp( int door ) {
+	int i, j, stamp = 17;
+
+	for ( i = 0; i < Nav_NumEnts(); i++ ) {
+		gentity_t *ent = &g_entities[Nav_Ent( i )];
+		if ( ent->s.number == door || !Rob_IsBreakable( Nav_Ent( i ) ) || ent->s.weapon != WP_DYNAMITE ) {
+			continue;
+		}
+		for ( j = 0; j < 3; j++ ) {
+			if ( ent->r.absmin[j] > g_entities[door].r.absmax[j] + 200 || ent->r.absmax[j] < g_entities[door].r.absmin[j] - 200 ) {
+				break;
+			}
+		}
+		if ( j == 3 ) {
+			stamp = stamp * 31 + ( ent->r.linked && Rob_Intact( Nav_Ent( i ) ) ? i + 1 : 0 );
+		}
+	}
+	return stamp;
+}
+
+static void Rob_FindThrows( robDoor_t *d ) {
+	static int list[8192];
+	vec3_t mins, maxs;
+	int i, n, door = d->door;
+
+	d->numGoals = 0;
+	VectorAdd( g_entities[door].r.absmin, tv( -130, -130, -130 ), mins );
+	VectorAdd( g_entities[door].r.absmax, tv( 130, 130, 130 ), maxs );
+	n = Nav_NodesInBox( mins, maxs, list, ARRAY_LEN( list ) );
+	for ( i = 0; i < n && d->numGoals < ROB_MAX_GOALS; i++ ) {
+		vec3_t p, aim, spot;
+		qboolean jump;
+		int sure;
+
+		Nav_NodeOrigin( list[i], p );
+		sure = Rob_ThrowAim( p, door, ENTITYNUM_NONE, aim, spot, &jump );
+		if ( !sure ) {
+			continue;
+		}
+		d->goals[d->numGoals].node = list[i];
+		// right up against it the stick starts off past it, and from far
+		// off it bounces back; without a jump makes for a better throw
+		d->goals[d->numGoals++].cost = (int)( fabs( Rob_Flat( p, spot ) - 50 ) * 2 ) + ( jump ? 100 : 0 ) +
+			( sure < 2 ? 600 : 0 ) + ( Rob_NearDoor( spot, door ) ? 0 : 300 ) + ( Rob_Steady( p ) ? 0 : 150 );
+	}
+}
+
 /*
-Where to throw at a door from. Working that out takes a while, so it's kept
-for the next time the other doors are as they are now.
+That takes up to half a second for a door, so the ready-made navigation has
+it: door, stamp, number of spots and then those, for each way the doors around
+it may be
+*/
+static qboolean Rob_ReadyThrows( robDoor_t *d ) {
+	const byte *extra;
+	int len = Nav_Extra( &extra ), at = 0, head[3];
+
+	while ( at + (int)sizeof( head ) <= len ) {
+		memcpy( head, extra + at, sizeof( head ) );
+		at += sizeof( head );
+		if ( head[2] < 0 || head[2] > ROB_MAX_GOALS || at + head[2] * (int)sizeof( navGoal_t ) > len ) {
+			return qfalse;
+		}
+		if ( head[0] == d->door && head[1] == d->stamp ) {
+			int i;
+			memcpy( d->goals, extra + at, head[2] * sizeof( navGoal_t ) );
+			d->numGoals = head[2];
+			for ( i = 0; i < d->numGoals; i++ ) {
+				if ( d->goals[i].node < 0 || d->goals[i].node >= Nav_NumNodes() ) {
+					return qfalse;
+				}
+			}
+			return qtrue;
+		}
+		at += head[2] * sizeof( navGoal_t );
+	}
+	return qfalse;
+}
+
+/*
+Where to throw at a door from, kept for the next time the doors around it are
+as they are now
 */
 static robDoor_t *Rob_Door( int door ) {
-	static int list[8192];
 	robDoor_t *d = NULL;
-	vec3_t mins, maxs;
-	int i, n, best = 0;
+	int i, best = 0, stamp = Rob_DoorStamp( door );
 
 	for ( i = 0; i < rob.numDoors && !d; i++ ) {
-		if ( rob.doors[i].door == door && rob.doors[i].stamp == rob.stamp ) {
+		if ( rob.doors[i].door == door && rob.doors[i].stamp == stamp ) {
 			d = &rob.doors[i];
 		} else if ( rob.doors[i].used < rob.doors[best].used ) {
 			best = i;
@@ -457,37 +537,22 @@ static robDoor_t *Rob_Door( int door ) {
 	}
 	// none at all: somebody may have stood in the way
 	if ( !d || ( !d->numGoals && d->tryTime < level.time ) ) {
+		qboolean again = d != NULL;
 		if ( !d ) {
 			d = &rob.doors[rob.numDoors < ROB_MAX_DOORS ? rob.numDoors++ : best];
 		}
 		d->door = door;
-		d->stamp = rob.stamp;
-		d->filled = qfalse;
+		d->stamp = stamp;
+		d->filled = d->old = qfalse;
 		d->tryTime = level.time + 1000;
-		d->numGoals = 0;
-		VectorAdd( g_entities[door].r.absmin, tv( -130, -130, -130 ), mins );
-		VectorAdd( g_entities[door].r.absmax, tv( 130, 130, 130 ), maxs );
-		n = Nav_NodesInBox( mins, maxs, list, ARRAY_LEN( list ) );
-		for ( i = 0; i < n && d->numGoals < ROB_MAX_GOALS; i++ ) {
-			vec3_t p, aim, spot;
-			qboolean jump;
-			int sure;
-
-			Nav_NodeOrigin( list[i], p );
-			sure = Rob_ThrowAim( p, door, ENTITYNUM_NONE, aim, spot, &jump );
-			if ( !sure ) {
-				continue;
-			}
-			d->goals[d->numGoals].node = list[i];
-			// right up against it the stick starts off past it, and from far
-			// off it bounces back; without a jump makes for a better throw
-			d->goals[d->numGoals++].cost = (int)( fabs( Rob_Flat( p, spot ) - 50 ) * 2 ) + ( jump ? 100 : 0 ) +
-				( sure < 2 ? 600 : 0 ) + ( Rob_NearDoor( spot, door ) ? 0 : 300 ) + ( Rob_Steady( p ) ? 0 : 150 );
+		if ( again || !Rob_ReadyThrows( d ) ) {
+			Rob_FindThrows( d );
 		}
 	}
 	d->used = level.time;
-	if ( !d->filled ) {
-		d->filled = qtrue;
+	// when a door elsewhere has changed, the old times will do for a moment
+	if ( !d->filled && !( d->old && Nav_Busy() ) ) {
+		d->filled = d->old = qtrue;
 		Nav_Bias( rob.extra );
 		Nav_Fill( d->time, d->goals, d->numGoals, qfalse, NAV_FAR, NAV_FAR );
 		Nav_Bias( NULL );
@@ -708,6 +773,24 @@ static void Rob_NewRound( void ) {
 	rob.stamp = 0;
 }
 
+static void Rob_UpdateVault( int i ) {
+	robVault_t *v = &rob.vaults[i];
+
+	Nav_Bias( rob.extra );
+	Rob_FindGoldGoals( v );
+	Nav_Fill( v->time, v->goals, v->numGoals, qfalse, ROB_COST_BREACH, NAV_FAR );
+	if ( !Rob_Reachable( v ) ) {
+		// only by a way that doesn't lead back, then
+		Nav_NoDeadEnds( NULL );
+		Nav_Fill( v->time, v->goals, v->numGoals, qfalse, ROB_COST_BREACH, NAV_FAR );
+		Nav_NoDeadEnds( rob.escapeTime );
+		if ( bot_br_debug.integer ) {
+			G_Printf( "ROB vault %d: no way back\n", i + 1 );
+		}
+	}
+	Nav_Bias( NULL );
+}
+
 static void Rob_Update( void ) {
 	int i, stamp = Nav_EntityStamp();
 
@@ -715,6 +798,10 @@ static void Rob_Update( void ) {
 		Rob_NewRound();
 	}
 	if ( stamp == rob.stamp ) {
+		// the rest of it, one a frame, so as not to hold up the game
+		if ( rob.refresh < rob.numVaults && !Nav_Busy() ) {
+			Rob_UpdateVault( rob.refresh++ );
+		}
 		return;
 	}
 	rob.stamp = stamp;
@@ -728,20 +815,8 @@ static void Rob_Update( void ) {
 	Nav_NoDeadEnds( NULL );
 	Nav_Fill( rob.escapeTime, rob.escapes, rob.numEscapes, qfalse, NAV_FAR, NAV_FAR );
 	Nav_NoDeadEnds( rob.escapeTime );
-	for ( i = 0; i < rob.numVaults; i++ ) {
-		robVault_t *v = &rob.vaults[i];
-		Rob_FindGoldGoals( v );
-		Nav_Fill( v->time, v->goals, v->numGoals, qfalse, ROB_COST_BREACH, NAV_FAR );
-		if ( !Rob_Reachable( v ) ) {
-			// only by a way that doesn't lead back, then
-			Nav_NoDeadEnds( NULL );
-			Nav_Fill( v->time, v->goals, v->numGoals, qfalse, ROB_COST_BREACH, NAV_FAR );
-			if ( bot_br_debug.integer ) {
-				G_Printf( "ROB vault %d: no way back\n", i + 1 );
-			}
-		}
-	}
 	Nav_Bias( NULL );
+	rob.refresh = 0;
 }
 
 qboolean Rob_Init( void ) {
@@ -775,7 +850,60 @@ qboolean Rob_Init( void ) {
 	memset( rob.bias, 0, sizeof( rob.bias ) );
 	memset( rob.trouble, 0, sizeof( rob.trouble ) );
 	Rob_Update();
+	while ( rob.refresh < rob.numVaults ) {
+		Rob_UpdateVault( rob.refresh++ );
+	}
 	return qtrue;
+}
+
+/*
+Writes the ready-made navigation with the throws for every door that takes
+dynamite: as they are, with any one of the doors around it gone, and with all
+of them gone
+*/
+static void Rob_Bake( void ) {
+	static byte out[1024 * 1024];
+	static robDoor_t d;
+	int i, j, gone, len = 0, n = Nav_NumEnts();
+
+	for ( i = 0; i < n; i++ ) {
+		int stamps[NAV_MAX_ENTS + 2], numStamps = 0;
+		d.door = Nav_Ent( i );
+		if ( !Rob_IsBreakable( d.door ) || !Rob_TakesDynamite( d.door ) ) {
+			continue;
+		}
+		for ( gone = -2; gone < n; gone++ ) {
+			int head[3], k;
+			for ( j = 0; j < n; j++ ) {
+				gentity_t *ent = &g_entities[Nav_Ent( j )];
+				if ( j != i && Rob_IsBreakable( Nav_Ent( j ) ) && ent->s.weapon == WP_DYNAMITE && ( gone == -1 || gone == j ) ) {
+					trap_UnlinkEntity( ent );
+				}
+			}
+			d.stamp = Rob_DoorStamp( d.door );
+			for ( k = 0; k < numStamps && stamps[k] != d.stamp; k++ ) {
+			}
+			if ( k == numStamps ) {
+				stamps[numStamps++] = d.stamp;
+				Rob_FindThrows( &d );
+				head[0] = d.door;
+				head[1] = d.stamp;
+				head[2] = d.numGoals;
+				if ( len + sizeof( head ) + d.numGoals * sizeof( navGoal_t ) <= sizeof( out ) ) {
+					memcpy( out + len, head, sizeof( head ) );
+					len += sizeof( head );
+					memcpy( out + len, d.goals, d.numGoals * sizeof( navGoal_t ) );
+					len += d.numGoals * sizeof( navGoal_t );
+				}
+			}
+			for ( j = 0; j < n; j++ ) {
+				if ( g_entities[Nav_Ent( j )].inuse && Rob_IsBreakable( Nav_Ent( j ) ) ) {
+					trap_LinkEntity( &g_entities[Nav_Ent( j )] );
+				}
+			}
+		}
+	}
+	Nav_Bake( out, len );
 }
 
 /*
@@ -786,6 +914,9 @@ void Rob_Prepare( void ) {
 
 	if ( rob.levelStart == level.startTime + 1 || level.time < level.startTime + 200 || !Rob_Init() ) {
 		return;
+	}
+	if ( trap_Cvar_VariableIntegerValue( "bot_navbake" ) ) {
+		Rob_Bake();
 	}
 	for ( i = MAX_CLIENTS; i < level.num_entities; i++ ) {
 		gentity_t *ent = &g_entities[i];
@@ -864,6 +995,8 @@ typedef struct {
 	vec3_t		gainPos;		// and where it was then
 	float		followTime;		// when it last did
 	float		tryTime;		// when to work out a way on again
+	int			tryFrom;		// which directions are next then
+	vec3_t		tryPos;			// where it did before
 	float		swimTime;		// until then it swims for
 	int			swimTo;			// this node
 } robBot_t;
@@ -1414,7 +1547,8 @@ static float Rob_Along( const vec3_t at, const int *chain, int n ) {
 
 /*
 Tries out which way to go, jumping or not, gets on from a spot where just
-walking doesn't; qfalse when none does
+walking doesn't; qfalse when none does. It takes a while, so it's two
+directions at a time, straight on first.
 */
 static qboolean Rob_FindWayOn( bot_state_t *bs, const int *chain, int n ) {
 	robBot_t *b = &robBots[bs->client];
@@ -1430,7 +1564,11 @@ static qboolean Rob_FindWayOn( bot_state_t *bs, const int *chain, int n ) {
 	}
 	Nav_NodeOrigin( chain[MIN( n - 1, 3 )], ahead );
 	yaw = atan2( ahead[1] - bs->origin[1], ahead[0] - bs->origin[0] );
-	for ( i = 0; i < 32; i++ ) {
+	if ( Distance( bs->origin, b->tryPos ) > 24 ) {
+		VectorCopy( bs->origin, b->tryPos );
+		b->tryFrom = 0;
+	}
+	for ( i = b->tryFrom; i < b->tryFrom + 8; i++ ) {
 		playerState_t ps = bs->cur_ps;
 		float at = yaw + ( ( i >> 2 & 1 ? 1 : -1 ) * ( ( ( i >> 2 ) + 1 ) >> 1 ) ) * M_PI / 4, along;
 		int msec = i & 1 ? 600 : 300, k;
@@ -1480,6 +1618,12 @@ static qboolean Rob_FindWayOn( bot_state_t *bs, const int *chain, int n ) {
 		b->edgeUntil = 0;
 		b->stuckTime = b->gainTime = FloatTime();
 		b->tryTime = 0;
+		b->tryFrom = 0;
+	} else {
+		b->tryFrom = ( b->tryFrom + 8 ) % 32;
+		if ( b->tryFrom ) {
+			b->tryTime = 0;		// the rest right away
+		}
 	}
 	return found;
 }

@@ -19,6 +19,7 @@ int BotBR_WantsToRetreat(bot_state_t *bs);
 int BotBR_WantsToChase(bot_state_t *bs);
 qboolean BotBR_HoldsPost(bot_state_t *bs);
 qboolean BotBR_FightsOnTheRun(bot_state_t *bs);
+qboolean BotBR_WalksByGraph(bot_state_t *bs);
 qboolean BotBR_IgnoresNoise(bot_state_t *bs);
 qboolean BotBR_SneaksPast(bot_state_t *bs, int enemy);
 void BotBR_RegisterCvars(void);

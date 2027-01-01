@@ -3265,6 +3265,11 @@ int AINode_Seek_LTG(bot_state_t *bs)
 			return qfalse;
 		}
 	}
+#ifdef SMOKINGUNS
+	// BotBR_Actions does the rest, and looking for a goal takes long
+	if (BotBR_WalksByGraph(bs))
+		return qtrue;
+#endif
 	//
 	BotTeamGoals(bs, qfalse);
 #ifdef DEBUG
@@ -3904,6 +3909,15 @@ int AINode_Battle_Retreat(bot_state_t *bs) {
 	BotTeamGoals(bs, qtrue);
 	//use holdable items
 	BotBattleUseItems(bs);
+#ifdef SMOKINGUNS
+	// BotBR_Actions does the walking
+	if (BotBR_WalksByGraph(bs)) {
+		BotChooseWeapon(bs);
+		BotAimAtEnemy(bs);
+		BotCheckAttack(bs);
+		return qtrue;
+	}
+#endif
 	//get the current long term goal while retreating
 	if (!BotLongTermGoal(bs, bs->tfl, qtrue, &goal)) {
 		AIEnter_Battle_SuicidalFight(bs, "battle retreat: no way out");

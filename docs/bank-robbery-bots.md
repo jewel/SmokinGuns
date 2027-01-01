@@ -4,12 +4,22 @@ Robbers don't use the bot library's map of the level (the AAS), as it leaves
 out most vaults, cellars and escapes. At map load `code/game/ai_nav.c` walks
 the whole map the way a player would and keeps what it finds as a graph:
 every spot a player can stand, 16 units apart, and the steps, jumps, drops and
-ladders between them, along with the door or breakable each depends on. It
-takes up to a few seconds. `code/game/ai_rob.c` has the robbers follow it: to
+ladders between them, along with the door or breakable each depends on. `code/game/ai_rob.c` has the robbers follow it: to
 the door to blow, clear of the blast, to the gold and out.
 
 Defenders go by the same graph, see below. Bots in the other games still use
 the AAS, and so does everybody on a map that's too big for the graph.
+
+Working out the graph takes seconds, so the maps that come with the game have
+it ready made, in `assets/maps/<map>.nav`, with the spots to throw dynamite
+from. The game works it out at map load when there's no such file, or when it's
+for another version of the map. After changing how the graph is made or what a
+throw takes, raise `NAV_BAKE_VERSION` in `ai_nav.c` and make the files again:
+
+    scripts/bake-nav.py
+
+That starts the server on each map with `bot_navbake 1`, which has it write
+the file.
 
 ## Defenders
 

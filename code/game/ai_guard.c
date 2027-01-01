@@ -780,7 +780,7 @@ static void Guard_Update( void ) {
 		guard.numNews = 0;
 		guard.refresh = 0;
 	}
-	if ( guard.refresh < guard.numExits ) {
+	if ( guard.refresh < guard.numExits && !Nav_Busy() ) {
 		Guard_FillExit( guard.refresh++ );
 	}
 	for ( i = 0; i < guard.numVaults; i++ ) {
@@ -1174,7 +1174,7 @@ static qboolean Guard_CutOff( bot_state_t *bs, const guardNews_t *news, int age 
 			slowest = MAX( slowest, t );
 		}
 	}
-	if ( least >= NAV_FAR || !Guard_Reach( bs, MAX( slowest + 1500, 3000 ) ) ) {
+	if ( least >= NAV_FAR || !Guard_Reach( bs, MAX( slowest + 300, 1500 ) ) ) {
 		return qfalse;
 	}
 	for ( e = 0; e < guard.numExits; e++ ) {
@@ -1278,7 +1278,7 @@ static void Guard_Decide( bot_state_t *bs ) {
 		b->decide = 0;
 	}
 	// one at a time, so that they don't hold up the game
-	if ( b->decide > FloatTime() || guard.thought == level.time ) {
+	if ( b->decide > FloatTime() || guard.thought == level.time || Nav_Busy() ) {
 		return;
 	}
 	guard.thought = level.time;
@@ -1430,9 +1430,10 @@ void Guard_Actions( bot_state_t *bs ) {
 		VectorCopy( bs->origin, b->onPos );
 		b->onTime = FloatTime();
 	}
-	if ( b->pathTime <= 0 ) {
+	if ( b->pathTime <= 0 && !Nav_Busy() ) {
 		b->pathTime = FloatTime() + 1;
-		if ( Guard_Reach( bs, NAV_FAR ) ) {
+		// mostly it isn't far, and that's quicker to work out
+		if ( Guard_Reach( bs, 1000 ) && ( guard_time[b->node] < NAV_FAR || Guard_Reach( bs, NAV_FAR ) ) ) {
 			Rob_SetPath( bs, guard_time, b->node );
 		}
 	}

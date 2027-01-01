@@ -17,14 +17,16 @@ enum {
 
 #define NAV_FAR		65535	// no way, as a time
 #define NAV_MAX_NODES	180000
+#define NAV_MAX_ENTS	254		// doors and breakables
 
+// kept small, as searching is mostly waiting for memory
 typedef struct {
-	int				to;
+	unsigned int	to : 20;
+	unsigned int	type : 4;
+	unsigned int	dir : 2;	// of a ladder: 0-3 for +x +y -x -y
+	unsigned int	needs : 1;	// the entity below is the floor; else it's in the way
 	unsigned short	cost;		// hundredths of a second
-	byte			type;
-	byte			dir;		// of a ladder: 0-3 for +x +y -x -y
 	byte			ent;		// index + 1 of the door or breakable it depends on
-	byte			needs;		// the entity is the floor; else it's in the way
 } navEdge_t;
 
 // a node the search starts from and what it costs to begin with
@@ -47,6 +49,8 @@ int			Nav_ShootTime( int entnum );
 // everywhere; dynamite: cost of getting through a door that takes
 // dynamite, NAV_FAR for not at all. until: stop past this time.
 void		Nav_Fill( unsigned short *time, const navGoal_t *goals, int numGoals, qboolean from, int dynamite, int until );
+// has one gone over the whole map this frame? Then others had better wait.
+qboolean	Nav_Busy( void );
 // keep the next fills from going within radius of a place; NULL to forget it
 void		Nav_Avoid( const vec3_t at, float radius );
 // the same for where a player this wide to each side would be in an entity
@@ -68,6 +72,10 @@ int			Nav_HatchAt( const vec3_t p );	// the trapdoor a player there is over, or 
 // can a player walk straight from a to b, staying on nodes?
 qboolean	Nav_Straight( const vec3_t a, const vec3_t b, int passent );
 int			Nav_EntityStamp( void );	// changes with the doors and breakables
+int			Nav_NumEnts( void );
+int			Nav_Ent( int n );
+void		Nav_Bake( const byte *extra, int numExtra );	// writes maps/<map>.nav
+int			Nav_Extra( const byte **extra );
 
 // ai_rob.c: where the gold can be picked up from, and the ways out
 int			Rob_VaultGoals( int vault, const navGoal_t **goals, int *num );	// returns the gold's entity
