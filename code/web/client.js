@@ -58,7 +58,7 @@ class Host {
     async loadingMap(map, local) {
         map = map.toLowerCase();
         const names = [...this.files.common, ...(this.files.maps[map] || [])];
-        if (local) names.push(...this.files.bots, `maps/${map}.aas`, `maps/${map}.ai`);
+        if (local) names.push(...this.files.bots, `maps/${map}.aas`, `maps/${map}.nav`, `maps/${map}.ai`);
         // what this misses is fetched when the engine asks for it
         await this.pak.prefetch(names).catch(e => console.error('pak:', e));
     }
