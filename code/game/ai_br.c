@@ -35,6 +35,7 @@ vmCvar_t bot_br_policy;
 vmCvar_t bot_br_explore;
 vmCvar_t bot_br_record;
 vmCvar_t bot_br_hide;
+vmCvar_t bot_br_vault;
 
 extern bot_state_t *botstates[MAX_CLIENTS];
 
@@ -88,14 +89,6 @@ static struct {
 	int			numEscapes;
 	brEscape_t	escapes[BR_MAX_ESCAPES];
 } br;
-
-enum {
-	BRS_NONE,
-	BRS_EQUIP,		// switching to dynamite
-	BRS_LIGHT,		// lighting the fuse
-	BRS_THROWN,		// backing off until it goes off
-	BRS_RELEASE,	// throw pressed, still aiming until the stick leaves the hand
-};
 
 /*
 ==================
@@ -352,7 +345,12 @@ Helpers
 ==================
 */
 
-static qboolean BotBR_IsRobber(bot_state_t *bs) {
+// alive, and not looking on through somebody else's eyes after dying
+qboolean BotBR_Playing(bot_state_t *bs) {
+	return bs->cur_ps.stats[STAT_HEALTH] > 0 && bs->cur_ps.pm_type == PM_NORMAL && bs->cur_ps.clientNum == bs->client;
+}
+
+qboolean BotBR_IsRobber(bot_state_t *bs) {
 	return bs->cur_ps.persistant[PERS_ROBBER] != 0;
 }
 
@@ -375,12 +373,13 @@ qboolean BotBR_Hidden(bot_state_t *bs) {
 
 static qboolean BotBR_ClientAlive(int client) {
 	gentity_t *ent = &g_entities[client];
+	// the dead look on with the state of whom they follow
 	return ent->inuse && ent->client && ent->client->pers.connected == CON_CONNECTED &&
-		ent->client->ps.stats[STAT_HEALTH] > 0 &&
+		ent->client->ps.stats[STAT_HEALTH] > 0 && ent->client->ps.clientNum == client &&
 		ent->client->sess.sessionTeam >= TEAM_RED && ent->client->sess.sessionTeam <= TEAM_BLUE;
 }
 
-static qboolean BotBR_HasDynamite(playerState_t *ps) {
+qboolean BotBR_HasDynamite(playerState_t *ps) {
 	return ps->ammo[WP_DYNAMITE] > 0;
 }
 
@@ -426,7 +425,7 @@ static qboolean BotBR_SetGoal(bot_goal_t *goal, vec3_t point, int entitynum) {
 }
 
 // the living client carrying the gold, or -1
-static int BotBR_GoldCarrier(void) {
+int BotBR_GoldCarrier(void) {
 	int i;
 
 	for (i = 0; i < level.maxclients; i++) {
@@ -434,6 +433,11 @@ static int BotBR_GoldCarrier(void) {
 			return i;
 	}
 	return -1;
+}
+
+// with bot_br_vault n robbers only go for the nth vault, to test each
+static qboolean BotBR_VaultOff(brVault_t *vault) {
+	return bot_br_vault.integer > 0 && vault - br.vaults != bot_br_vault.integer - 1;
 }
 
 // a vault with at least one of its doors blown, or without doors at all
@@ -445,6 +449,9 @@ Open once any of its doors is down, unless a door right up against the gold
 static qboolean BotBR_VaultOpen(brVault_t *vault) {
 	int i;
 	qboolean open = !vault->numDoors;
+
+	if (BotBR_VaultOff(vault))
+		return qfalse;
 
 	for (i = 0; i < vault->numDoors; i++) {
 		gentity_t *door = &g_entities[vault->doors[i]];
@@ -877,6 +884,8 @@ static brVault_t *BotBR_TargetVault(bot_state_t *bs) {
 		vec3_t p;
 		int t;
 
+		if (BotBR_VaultOff(v))
+			continue;
 		if (BotBR_VaultOpen(v)) {
 			int area = BotBR_GoldStand(v, p);
 			if (!area)
@@ -1075,18 +1084,29 @@ static void BotBR_RecordTrail(bot_state_t *bs) {
 		bs->br_trailCount++;
 }
 
-// is p behind something solid as seen from an explosion at blast?
+// is p behind something solid as seen from an explosion at blast? Any part
+// of a player that sticks out counts, see CanDamage
 static qboolean BotBR_Shielded(vec3_t blast, vec3_t p, int ignore) {
 	trace_t tr;
-	vec3_t eye;
+	vec3_t to;
+	int i;
 
-	VectorCopy(p, eye);
-	eye[2] += 16;
-	trap_Trace(&tr, blast, NULL, NULL, eye, ignore, MASK_SOLID);
-	return tr.fraction < 1.0f && !tr.startsolid;
+	for (i = 0; i < 9; i++) {
+		VectorCopy(p, to);
+		to[2] += 4;
+		if (i) {
+			to[0] += i & 1 ? 20 : -20;
+			to[1] += i & 2 ? 20 : -20;
+			to[2] += i & 4 ? 20 : -20;
+		}
+		trap_Trace(&tr, blast, NULL, NULL, to, ignore, MASK_SOLID);
+		if (tr.fraction >= 1.0f || tr.startsolid)
+			return qfalse;
+	}
+	return qtrue;
 }
 
-static qboolean BotBR_SafeFrom(vec3_t blast, vec3_t p, int ignore) {
+qboolean BotBR_SafeFrom(vec3_t blast, vec3_t p, int ignore) {
 	float d = Distance(blast, p);
 	return d >= BR_SAFE_DIST || (d >= 160 && BotBR_Shielded(blast, p, ignore));
 }
@@ -1194,7 +1214,7 @@ static void BotBR_BlastPoint(bot_state_t *bs, int door, vec3_t out) {
 Burning dynamite close enough to hurt: thrown sticks, and for robbers a
 teammate lighting one at a door
 */
-static qboolean BotBR_FindDanger(bot_state_t *bs, vec3_t where, int *ignore) {
+qboolean BotBR_FindDanger(bot_state_t *bs, vec3_t where, int *ignore) {
 	int i;
 	float best = BR_SAFE_DIST;
 	qboolean found = qfalse;
@@ -1223,7 +1243,10 @@ static qboolean BotBR_FindDanger(bot_state_t *bs, vec3_t where, int *ignore) {
 			(other->br_state != BRS_LIGHT && other->br_state != BRS_THROWN && other->br_state != BRS_RELEASE) ||
 			!BotBR_IsRobber(other))
 			continue;
-		BotBR_BlastPoint(other, other->br_door, blast);
+		if (Rob_Valid())
+			VectorCopy(other->br_blast, blast);
+		else
+			BotBR_BlastPoint(other, other->br_door, blast);
 		d = Distance(blast, bs->origin);
 		if (d < best && !BotBR_SafeFrom(blast, bs->origin, other->br_door)) {
 			best = d;
@@ -1753,6 +1776,7 @@ qboolean BotBR_HitBreakable(bot_state_t *bs, int entnum) {
 	gentity_t *ent;
 	vec3_t aim, dir;
 	int i, weapon;
+	qboolean reload = qfalse;
 
 	if (entnum < 0 || entnum >= ENTITYNUM_WORLD)
 		return qfalse;
@@ -1767,14 +1791,24 @@ qboolean BotBR_HitBreakable(bot_state_t *bs, int entnum) {
 		for (weapon = WP_REM58; weapon < WP_DYNAMITE; weapon++)
 			if (weapon != WP_GATLING && (bs->cur_ps.stats[STAT_WEAPONS] & (1 << weapon)) && bs->cur_ps.ammo[weapon] > 0)
 				break;
+		if (weapon >= WP_DYNAMITE) {
+			// all of them empty: whichever there are more bullets for
+			for (weapon = WP_REM58; weapon < WP_DYNAMITE; weapon++)
+				if (weapon != WP_GATLING && (bs->cur_ps.stats[STAT_WEAPONS] & (1 << weapon)) &&
+					bs->cur_ps.ammo[bg_weaponlist[weapon].clip] > 0)
+					break;
+			reload = weapon < WP_DYNAMITE;
+		}
 		if (weapon >= WP_DYNAMITE)
 			weapon = WP_KNIFE;
 	}
 	bs->weaponnum = weapon;
 	trap_EA_SelectWeapon(bs->client, weapon);
 	// the middle of a pane, eye height on a door or a boarded up window
-	for (i = 0; i < 2; i++)
-		aim[i] = Com_Clamp(ent->r.absmin[i] + 2, ent->r.absmax[i] - 2, bs->origin[i]);
+	for (i = 0; i < 2; i++) {
+		float inset = MIN(12, (ent->r.absmax[i] - ent->r.absmin[i]) * 0.5f);
+		aim[i] = Com_Clamp(ent->r.absmin[i] + inset, ent->r.absmax[i] - inset, bs->origin[i]);
+	}
 	if (ent->r.absmax[2] - ent->r.absmin[2] > 64)
 		aim[2] = Com_Clamp(ent->r.absmin[2] + 8, ent->r.absmax[2] - 8, bs->eye[2]);
 	else
@@ -1793,6 +1827,19 @@ qboolean BotBR_HitBreakable(bot_state_t *bs, int entnum) {
 		VectorNegate(dir, dir);
 		trap_EA_Move(bs->client, dir, 200);
 		return qtrue;
+	}
+	// it doesn't shoot back: reload once it's empty, rather than every shot
+	if (weapon != WP_KNIFE && bs->cur_ps.ammo[weapon] > 0)
+		bs->flags &= ~(BFL_RELOAD | BFL_RELOAD2);
+	if (reload) {
+		if (bs->cur_ps.weapon == weapon)
+			bs->flags |= BFL_RELOAD;
+		return qtrue;
+	}
+	if (weapon == WP_KNIFE && BotBR_DistToBox2D(bs->origin, ent->r.absmin, ent->r.absmax) > 20) {
+		dir[2] = 0;
+		VectorNormalize(dir);
+		trap_EA_Move(bs->client, dir, 200);
 	}
 	// pistols fire once a press, so let go in between
 	if (bs->cur_ps.weapon == weapon && bs->cur_ps.weaponTime <= 0 && !(bs->lastucmd.buttons & BUTTON_ATTACK))
@@ -1979,7 +2026,7 @@ static void BotBR_StepToGold(bot_state_t *bs) {
 Dynamite only comes out for a breach. If a breach was abandoned with the
 stick in hand, switch back to a gun, throwing it far off first if it's lit.
 */
-static qboolean BotBR_OwnDynamiteFlying(bot_state_t *bs) {
+qboolean BotBR_OwnDynamiteFlying(bot_state_t *bs) {
 	int i;
 	for (i = MAX_CLIENTS; i < level.num_entities; i++) {
 		gentity_t *ent = &g_entities[i];
@@ -1990,7 +2037,7 @@ static qboolean BotBR_OwnDynamiteFlying(bot_state_t *bs) {
 	return qfalse;
 }
 
-static void BotBR_PutAwayDynamite(bot_state_t *bs) {
+void BotBR_PutAwayDynamite(bot_state_t *bs) {
 	if (bs->cur_ps.weapon != WP_DYNAMITE && bs->weaponnum != WP_DYNAMITE)
 		return;
 	if (bs->cur_ps.weapon == WP_DYNAMITE && bs->cur_ps.stats[STAT_WP_MODE] < 0) {
@@ -2109,15 +2156,26 @@ void BotBR_Actions(bot_state_t *bs) {
 		return;
 	BotBR_UpdateMapKnowledge();
 
-	if (bs->cur_ps.stats[STAT_HEALTH] <= 0 || bs->cur_ps.pm_type != PM_NORMAL) {
+	if (!BotBR_Playing(bs)) {
+		if (bot_br_debug.integer && bs->br_trailCount && bs->cur_ps.stats[STAT_HEALTH] <= 0)
+			G_Printf("BRDIED %d %s t=%.0f togoal=%.0f goal=(%.0f %.0f %.0f) pos=(%.0f %.0f %.0f) out=%d enemy=%d seen=%.1f\n",
+				bs->client, BotBR_IsRobber(bs) ? "R" : "D", (level.time - g_roundstarttime) / 1000.0f,
+				Distance(bs->origin, bs->br_goal), bs->br_goal[0], bs->br_goal[1], bs->br_goal[2],
+				bs->origin[0], bs->origin[1], bs->origin[2], BotBR_GoldIsOut(), bs->enemy,
+				FloatTime() - bs->enemysight_time);
 		bs->br_state = BRS_NONE;
 		bs->br_trailCount = 0;
 		return;
 	}
+	Rob_Init();
 	BotBR_RecordTrail(bs);
 	if (!BotBR_IsRobber(bs)) {
 		bs->br_state = BRS_NONE;
 		BotBR_Flee(bs);
+		return;
+	}
+	if (Rob_Valid()) {
+		Rob_Actions(bs);
 		return;
 	}
 
@@ -2547,7 +2605,7 @@ Every round a bot makes up its mind anew: which way round to go, which
 escape to run for and which spot to guard, so the other team can't count on
 it. The team seed is the same for all of a team, for sharing out posts.
 */
-static int BotBR_TeamSeed(bot_state_t *bs) {
+int BotBR_TeamSeed(bot_state_t *bs) {
 	return (level.startTime / 50 + g_round * 7919 + (BotBR_IsRobber(bs) ? 0 : 104729)) & 0x7fffffff;
 }
 
@@ -2666,7 +2724,7 @@ static qboolean BotBR_IsBreacher(bot_state_t *bs, int door, vec3_t stand) {
 	for (i = 0; i < MAX_CLIENTS; i++) {
 		bot_state_t *other = botstates[i];
 		if (!other || !other->inuse || other == bs || !BotBR_IsRobber(other) ||
-			other->cur_ps.stats[STAT_HEALTH] <= 0 || other->cur_ps.pm_type != PM_NORMAL)
+			!BotBR_Playing(other))
 			continue;
 		if (other->br_state != BRS_NONE && other->br_door == door)
 			return qfalse;
@@ -2684,6 +2742,10 @@ static qboolean BotBR_RobberGoal(bot_state_t *bs, bot_goal_t *goal) {
 	vec3_t p, stand;
 
 	BotBR_MakePlan(bs);
+
+	// ai_rob.c does the walking
+	if (Rob_Valid())
+		return BotBR_SetGoal(goal, bs->origin, -1);
 
 	// carrying the gold: run for the nearest escape
 	if (bs->cur_ps.powerups[PW_GOLD]) {
@@ -2938,7 +3000,7 @@ qboolean BotBR_LongTermGoal(bot_state_t *bs, bot_goal_t *goal) {
 	BotBR_UpdateMapKnowledge();
 	if (!br.numVaults)
 		return qfalse;
-	if (bs->cur_ps.stats[STAT_HEALTH] <= 0 || bs->cur_ps.pm_type != PM_NORMAL)
+	if (!BotBR_Playing(bs))
 		return qfalse;
 
 	{
@@ -3045,6 +3107,7 @@ void BotBR_RegisterCvars(void) {
 	trap_Cvar_Register(&bot_br_detours, "bot_br_detours", "1", 0);
 	trap_Cvar_Register(&bot_br_debug, "bot_br_debug", "0", 0);
 	trap_Cvar_Register(&bot_br_hide, "bot_br_hide", "0", 0);
+	trap_Cvar_Register(&bot_br_vault, "bot_br_vault", "0", 0);
 	trap_Cvar_Register(&bot_br_policy, "bot_br_policy", "3", 0);
 	trap_Cvar_Register(&bot_br_explore, "bot_br_explore", "0", 0);
 	trap_Cvar_Register(&bot_br_record, "bot_br_record", "0", 0);
@@ -3059,4 +3122,5 @@ void BotBR_UpdateCvars(void) {
 	trap_Cvar_Update(&bot_br_explore);
 	trap_Cvar_Update(&bot_br_record);
 	trap_Cvar_Update(&bot_br_hide);
+	trap_Cvar_Update(&bot_br_vault);
 }

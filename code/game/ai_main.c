@@ -1636,6 +1636,8 @@ int BotAIStartFrame(int time) {
 	trap_Cvar_Update(&bot_br_teamplan);
 	BotBR_UpdateCvars();
 	trap_Cvar_Update(&bot_br_freeze_defenders);
+	if (bot_br_objectives.integer && g_gametype.integer == GT_BR)
+		Rob_Prepare();
 	trap_Cvar_Update(&bot_enemy_lock_time);
 
 	if (bot_report.integer) {

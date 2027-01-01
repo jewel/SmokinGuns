@@ -1035,6 +1035,9 @@ int BotAILoadMap( int restart );
 int BotAISetupClient(int client, struct bot_settings_s *settings, qboolean restart);
 int BotAIShutdownClient( int client, qboolean restart );
 int BotAIStartFrame( int time );
+#ifdef SMOKINGUNS
+void Rob_Died( int client, int meansOfDeath );	// ai_rob.c
+#endif
 
 //
 // g_record.c

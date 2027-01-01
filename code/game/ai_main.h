@@ -284,6 +284,7 @@ typedef struct bot_state_s
 	float aim_offTime;					// when it drifts somewhere else
 	int br_state;
 	int br_door;
+	vec3_t br_blast;					// where the stick for it is to go off
 	float br_stateTime;
 	float br_nextBreach;
 	float br_debugTime;

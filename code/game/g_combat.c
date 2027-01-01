@@ -651,6 +651,9 @@ void player_die( gentity_t *self, gentity_t *inflictor, gentity_t *attacker, int
 	if ( self->client->ps.pm_type == PM_DEAD ) {
 		return;
 	}
+#ifdef SMOKINGUNS
+	Rob_Died( self->s.number, meansOfDeath );
+#endif
 
 	if ( level.intermissiontime ) {
 		return;

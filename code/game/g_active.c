@@ -430,6 +430,11 @@ void G_TouchTriggers( gentity_t *ent ) {
 				
 				continue;
 
+			// robbers find their way round an open door (ai_rob.c)
+			if ( ( ent->r.svFlags & SVF_BOT ) && hit->moverState == MOVER_POS2 &&
+				ent->client->botIgnoreClipUntil > level.time )
+				continue;
+
 			if(hit->s.apos.trType != TR_STATIONARY ||
 				hit->s.pos.trType != TR_STATIONARY)
 				continue;
