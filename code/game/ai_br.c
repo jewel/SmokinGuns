@@ -29,6 +29,7 @@ Released under the GNU General Public License, version 2 or later.
 
 vmCvar_t bot_br_objectives;
 vmCvar_t bot_br_detours;
+vmCvar_t bot_br_focus;
 vmCvar_t bot_br_debug;
 vmCvar_t bot_br_policy;
 vmCvar_t bot_br_explore;
@@ -218,6 +219,7 @@ static int BotBR_ApproachPoint(const vec3_t point, const vec3_t mins, const vec3
 }
 
 static void BotBR_ForgetPolicy(void);
+static qboolean BotBR_GoldIsOut(void);
 
 static void BotBR_BuildMapKnowledge(void) {
 	int i, j;
@@ -2554,6 +2556,7 @@ static void BotBR_MakePlan(bot_state_t *bs) {
 		return;
 	bs->br_planRound = g_round + 1;
 	bs->br_planSeed = rand();
+	bs->br_postTried = qfalse;
 	bs->br_via = qfalse;
 	bs->br_viaWanted = bot_br_detours.integer;
 }
@@ -2748,6 +2751,92 @@ static qboolean BotBR_RobberGoal(bot_state_t *bs, bot_goal_t *goal) {
 	return BotBR_SetGoal(goal, stand, -1);
 }
 
+/*
+An escape for a defender to watch: one it can be at well before any robber,
+as most lie on the robbers' side of the map, where a lone defender walks
+into all of them. NULL without any.
+*/
+static brEscape_t *BotBR_EscapeToWatch(bot_state_t *bs, int pick) {
+	brEscape_t *safe[BR_MAX_ESCAPES];
+	int i, j, n = 0;
+
+	for (i = 0; i < br.numEscapes; i++) {
+		brEscape_t *esc = &br.escapes[i];
+		int mine = BotBR_TravelTime(bs, esc->point, esc->area);
+
+		if (mine >= BR_NO_ROUTE)
+			continue;
+		for (j = 0; j < level.maxclients; j++) {
+			int area, t;
+
+			if (!BotBR_ClientAlive(j) || OnSameTeam(&g_entities[j], &g_entities[bs->client]))
+				continue;
+			area = BotPointAreaNum(level.clients[j].ps.origin);
+			t = area ? trap_AAS_AreaTravelTimeToGoalArea(area, level.clients[j].ps.origin, esc->area, TFL_DEFAULT) : 0;
+			if (t > 0 && t < mine * 3 / 2 + 300)
+				break;
+		}
+		if (j == level.maxclients)
+			safe[n++] = esc;
+	}
+	return n ? safe[pick % n] : NULL;
+}
+
+/*
+Somewhere around the bank to wait for the robbers in, in view of the way
+to the vault
+*/
+static qboolean BotBR_PostAtBank(bot_state_t *bs, vec3_t vault, int vaultArea, vec3_t post) {
+	int i;
+
+	for (i = 0; i < 24; i++) {
+		float angle = random() * 2 * M_PI, dist = 250 + random() * 550;
+		vec3_t p;
+		int area, t;
+
+		VectorSet(p, vault[0] + cos(angle) * dist, vault[1] + sin(angle) * dist, vault[2] + 32);
+		if (trap_PointContents(p, ENTITYNUM_NONE) & (CONTENTS_SOLID | CONTENTS_PLAYERCLIP))
+			continue;
+		area = BotBR_PointArea(p);
+		if (!area || !trap_AAS_AreaReachability(area) || BotBR_TravelTime(bs, p, area) >= BR_NO_ROUTE)
+			continue;
+		// near on foot too, not just through the wall
+		t = trap_AAS_AreaTravelTimeToGoalArea(area, p, vaultArea, TFL_DEFAULT);
+		if (t <= 0 || t > 600)
+			continue;
+		VectorCopy(p, post);
+		return qtrue;
+	}
+	return qfalse;
+}
+
+/*
+Where a defender that isn't guarding a vault itself waits; picked once a
+round
+*/
+static qboolean BotBR_Post(bot_state_t *bs, int ordinal, bot_goal_t *goal) {
+	if (!bs->br_postTried) {
+		brEscape_t *esc = ordinal % 2 ? BotBR_EscapeToWatch(bs, bs->br_planSeed / 64) : NULL;
+		brVault_t *vault = &br.vaults[bs->br_planSeed / 8 % br.numVaults];
+		vec3_t stand;
+		int area = vault->approachArea;
+
+		VectorCopy(vault->approach, stand);
+		if (BotBR_DoorToBreach(bs, vault, stand) >= 0)
+			area = BotBR_PointArea(stand);
+		bs->br_postTried = qtrue;
+		bs->br_hasPost = qtrue;
+		if (esc)
+			VectorCopy(esc->point, bs->br_post);
+		else
+			bs->br_hasPost = area && BotBR_PostAtBank(bs, stand, area, bs->br_post);
+		if (bot_br_debug.integer)
+			G_Printf("BRPOST %d %s (%.0f %.0f %.0f)\n", bs->client, esc ? "escape" : bs->br_hasPost ? "bank" : "none",
+				bs->br_post[0], bs->br_post[1], bs->br_post[2]);
+	}
+	return bs->br_hasPost && BotBR_SetGoal(goal, bs->br_post, -1);
+}
+
 static qboolean BotBR_DefenderGoal(bot_state_t *bs, bot_goal_t *goal) {
 	int carrier, ordinal, count, i, numOpen = 0, option;
 	brVault_t *open[BR_MAX_VAULTS];
@@ -2830,6 +2919,8 @@ static qboolean BotBR_DefenderGoal(bot_state_t *bs, bot_goal_t *goal) {
 		return vault->approachArea && BotBR_SetGoal(goal, vault->approach, -1);
 	}
 
+	if (bot_br_focus.integer && BotBR_Post(bs, ordinal - br.numVaults, goal))
+		return qtrue;
 	i = ordinal - br.numVaults;
 	if (bot_br_detours.integer)
 		i += BotBR_TeamSeed(bs) / 7 % br.numEscapes;
@@ -2884,17 +2975,73 @@ int BotBR_WantsToRetreat(bot_state_t *bs) {
 	return -1;
 }
 
+/*
+Is there gold to run off with, or a teammate doing that?
+*/
+static qboolean BotBR_GoldIsOut(void) {
+	int i;
+
+	if (BotBR_GoldCarrier() >= 0)
+		return qtrue;
+	for (i = 0; i < br.numVaults; i++)
+		if (BotBR_VaultOpen(&br.vaults[i]))
+			return qtrue;
+	return qfalse;
+}
+
+static qboolean BotBR_Focused(bot_state_t *bs) {
+	return bot_br_focus.integer && bot_br_objectives.integer && g_gametype.integer == GT_BR &&
+		br.valid && br.levelStart == level.startTime && br.numVaults;
+}
+
+/*
+A defender stays around what it guards for as long as the gold is safe,
+rather than going out to meet the robbers
+*/
+qboolean BotBR_HoldsPost(bot_state_t *bs) {
+	return BotBR_Focused(bs) && !BotBR_IsRobber(bs) && !BotBR_GoldIsOut();
+}
+
+/*
+With the vault open time is on the defenders' side: robbers keep going
+and shoot on the way instead of stopping to fight it out
+*/
+qboolean BotBR_FightsOnTheRun(bot_state_t *bs) {
+	return BotBR_Focused(bs) && BotBR_IsRobber(bs) && bs->br_state == BRS_NONE && BotBR_GoldIsOut();
+}
+
+// sounds too far from what the bot is up to to go and have a look
+#define BR_POST_RADIUS	500.0f
+qboolean BotBR_IgnoresNoise(bot_state_t *bs) {
+	if (!BotBR_Focused(bs))
+		return qfalse;
+	if (BotBR_IsRobber(bs))
+		return Distance(bs->heard_position, bs->origin) > 400;
+	return BotBR_HoldsPost(bs) && Distance(bs->heard_position, bs->br_goal) > BR_POST_RADIUS;
+}
+
+// a robber lets a defender be who looks the other way and isn't near
+qboolean BotBR_SneaksPast(bot_state_t *bs, int enemy) {
+	playerState_t *ps = &level.clients[enemy].ps;
+
+	return BotBR_Focused(bs) && BotBR_IsRobber(bs) && Distance(ps->origin, bs->origin) > 500 &&
+		G_AngleOffView(ps->origin, ps->viewangles, bs->origin) > 60;
+}
+
 int BotBR_WantsToChase(bot_state_t *bs) {
 	if (!bot_br_objectives.integer || g_gametype.integer != GT_BR)
 		return -1;
-	// robbers have a job to do; defenders hunt
+	// robbers have a job to do
 	if (BotBR_IsRobber(bs))
+		return qfalse;
+	if (BotBR_HoldsPost(bs) && Distance(bs->lastenemyorigin, bs->br_goal) > BR_POST_RADIUS)
 		return qfalse;
 	return -1;
 }
 
 void BotBR_RegisterCvars(void) {
 	trap_Cvar_Register(&bot_br_objectives, "bot_br_objectives", "1", 0);
+	trap_Cvar_Register(&bot_br_focus, "bot_br_focus", "1", 0);
 	trap_Cvar_Register(&bot_br_detours, "bot_br_detours", "1", 0);
 	trap_Cvar_Register(&bot_br_debug, "bot_br_debug", "0", 0);
 	trap_Cvar_Register(&bot_br_hide, "bot_br_hide", "0", 0);
@@ -2905,6 +3052,7 @@ void BotBR_RegisterCvars(void) {
 
 void BotBR_UpdateCvars(void) {
 	trap_Cvar_Update(&bot_br_objectives);
+	trap_Cvar_Update(&bot_br_focus);
 	trap_Cvar_Update(&bot_br_detours);
 	trap_Cvar_Update(&bot_br_debug);
 	trap_Cvar_Update(&bot_br_policy);

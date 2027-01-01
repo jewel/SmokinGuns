@@ -3256,6 +3256,10 @@ int AINode_Seek_LTG(bot_state_t *bs)
 			trap_BotResetLastAvoidReach(bs->ms);
 			//empty the goal stack
 			trap_BotEmptyGoalStack(bs->gs);
+			if (BotBR_FightsOnTheRun(bs)) {
+				AIEnter_Battle_Retreat(bs, "seek ltg: found enemy, no time");
+				return qfalse;
+			}
 			//go fight
 			AIEnter_Battle_Fight(bs, "seek ltg: found enemy");
 			return qfalse;
@@ -3551,6 +3555,10 @@ int AINode_Battle_Fight(bot_state_t *bs) {
 			return qfalse;
 		}
 	}
+	if (BotBR_FightsOnTheRun(bs)) {
+		AIEnter_Battle_Retreat(bs, "battle fight: no time");
+		return qfalse;
+	}
 	//use holdable items
 	BotBattleUseItems(bs);
 	//
@@ -3664,6 +3672,12 @@ int AINode_Battle_Chase(bot_state_t *bs)
 	//if there is another enemy
 	if (BotFindEnemy(bs, -1)) {
 		AIEnter_Battle_Fight(bs, "battle chase: better enemy");
+		return qfalse;
+	}
+	// not worth leaving the post or the robbery for
+	if (BotBR_WantsToChase(bs) == qfalse) {
+		bs->heard_until = 0;
+		AIEnter_Seek_LTG(bs, "battle chase: something better to do");
 		return qfalse;
 	}
 	//there is no last enemy area

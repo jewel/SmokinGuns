@@ -3240,7 +3240,7 @@ bot_moveresult_t BotAttackMove(bot_state_t *bs, int tfl) {
 	int movetype, i, attackentity;
 	float attack_skill, jumper, croucher, dist, strafechange_time;
 	float attack_dist, attack_range;
-	vec3_t forward, backward, sideward, hordir, up = {0, 0, 1};
+	vec3_t forward, backward, sideward, hordir, advance, up = {0, 0, 1};
 	aas_entityinfo_t entinfo;
 	bot_moveresult_t moveresult;
 	bot_goal_t goal;
@@ -3267,7 +3267,7 @@ bot_moveresult_t BotAttackMove(bot_state_t *bs, int tfl) {
 	}
 
 	//
-	if (bs->attackchase_time > FloatTime()) {
+	if (bs->attackchase_time > FloatTime() && !BotBR_HoldsPost(bs)) {
 		//create the chase goal
 		goal.entitynum = attackentity;
 		goal.areanum = bs->lastenemyareanum;
@@ -3403,6 +3403,14 @@ bot_moveresult_t BotAttackMove(bot_state_t *bs, int tfl) {
 	CrossProduct(hordir, up, sideward);
 	//reverse the vector depending on the strafe direction
 	if (bs->flags & BFL_STRAFERIGHT) VectorNegate(sideward, sideward);
+	VectorCopy(forward, advance);
+	if (BotBR_HoldsPost(bs) && dist > 150) {
+		// shoot from around the post, or on the way back to it
+		VectorSubtract(bs->br_goal, bs->origin, advance);
+		advance[2] = 0;
+		if (VectorNormalize(advance) < 150)
+			VectorClear(advance);
+	}
 	//walk forward or backward to get at the ideal attack distance
 	if (bs->cur_ps.torsoAnim==BOTH_LADDER || bs->cur_ps.torsoAnim==BOTH_LADDER_STAND) {
 		// TheDoctor: does not work?
@@ -3410,7 +3418,7 @@ bot_moveresult_t BotAttackMove(bot_state_t *bs, int tfl) {
 		VectorNormalize(sideward);
 	} else {
 		if (dist > attack_dist + attack_range || !goback) {
-			VectorAdd(sideward, forward, sideward);
+			VectorAdd(sideward, advance, sideward);
 		} else if (dist < attack_dist - attack_range) {
 			VectorAdd(sideward, backward, sideward);
 		}
@@ -3426,7 +3434,7 @@ bot_moveresult_t BotAttackMove(bot_state_t *bs, int tfl) {
 		//reverse the vector depending on the strafe direction
 		if (bs->flags & BFL_STRAFERIGHT) VectorNegate(sideward, sideward);
 		if (dist > attack_dist + attack_range || !goback) {
-			VectorAdd(sideward, forward, sideward);
+			VectorAdd(sideward, advance, sideward);
 		} else if (dist < attack_dist - attack_range) {
 			VectorAdd(sideward, backward, sideward);
 		}
@@ -3745,8 +3753,9 @@ int BotFindEnemy(bot_state_t *bs, int curenemy) {
 	lastdist=1000000;
 
 #ifdef SMOKINGUNS
-	/* Returning the gold is the carrier's only objective. */
-	if(g_gametype.integer == GT_BR && bs->cur_ps.powerups[PW_GOLD]){
+	/* Returning the gold is the carrier's only objective, though it can
+	 * shoot on the way. */
+	if(g_gametype.integer == GT_BR && bs->cur_ps.powerups[PW_GOLD] && !BotBR_FightsOnTheRun(bs)){
 		bs->enemy = -1;
 		return qfalse;
 	}
@@ -3854,6 +3863,8 @@ int BotFindEnemy(bot_state_t *bs, int curenemy) {
 			squaredist > Square(400.0f))
 			continue;
 #endif
+		if (curenemy < 0 && !healthdecrease && !EntityIsShooting(&entinfo) && BotBR_SneaksPast(bs, i))
+			continue;
 		// a hit or a shot close enough to hear makes the bot look round;
 		// otherwise it only sees what is in front of it
 		if (curenemy < 0 && (healthdecrease ||
@@ -3931,9 +3942,10 @@ int BotFindEnemy(bot_state_t *bs, int curenemy) {
 	/* A recent sound is a lead to investigate, not direct visual knowledge.
 	 * Not when already after that enemy: the chase looks for a better
 	 * enemy with curenemy -1 and would find the same one again. */
-	if (curenemy < 0 && bs->heard_until > FloatTime() &&
+	if (curenemy < 0 && bs->heard_until > FloatTime() && !BotBR_IgnoresNoise(bs) &&
 		bs->heard_target >= 0 && bs->heard_target < MAX_CLIENTS &&
 		bs->heard_target != bs->enemy &&
+		level.clients[bs->heard_target].ps.stats[STAT_HEALTH] > 0 &&
 		!BotSameTeam(bs, bs->heard_target)) {
 		bs->enemy = bs->heard_target;
 		BotRecordNotice(bs, bs->enemy, qtrue);

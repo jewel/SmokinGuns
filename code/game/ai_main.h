@@ -318,6 +318,8 @@ typedef struct bot_state_s
 	qboolean br_via;					// going by br_viaPoint first
 	vec3_t br_viaPoint;
 	float br_viaUntil;					// not worth it after that
+	qboolean br_postTried, br_hasPost;	// where a defender waits this round
+	vec3_t br_post;
 #endif
 	//
 	int character;									//the bot character
